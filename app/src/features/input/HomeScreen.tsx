@@ -6,6 +6,7 @@ import { View } from 'react-native'
 import { resolveText } from '@/features/input/candidate-action'
 import { CandidateRow } from '@/features/input/CandidateRow'
 import { RecentChecks } from '@/features/input/RecentChecks'
+import { WalletChip } from '@/features/wallet/ui/WalletChip'
 import { ActionRow } from '@/theme/components/ActionRow'
 import { BrandMark } from '@/theme/components/BrandMark'
 import { Button } from '@/theme/components/Button'
@@ -44,9 +45,14 @@ export function HomeScreen() {
 
   return (
     <Screen contentClassName="gap-6">
-      <View accessibilityRole="header" accessible className="flex-row items-center gap-2.5 pt-2">
-        <BrandMark size={28} />
-        <Text variant="heading">Token X-ray</Text>
+      <View className="flex-row items-center gap-3 pt-2">
+        <View accessibilityRole="header" accessible className="flex-1 flex-row items-center gap-2.5">
+          <BrandMark size={28} />
+          <Text numberOfLines={1} variant="heading">
+            Token X-ray
+          </Text>
+        </View>
+        <WalletChip />
       </View>
 
       <View className="gap-3">
