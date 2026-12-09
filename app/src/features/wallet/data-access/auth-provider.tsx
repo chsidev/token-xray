@@ -1,4 +1,4 @@
-import { useMobileWallet, type SignInPayload } from '@wallet-ui/react-native-kit'
+import { transact, useAuthorization, useMobileWallet, type SignInPayload } from '@wallet-ui/react-native-kit'
 import type { PropsWithChildren } from 'react'
 
 import { useAppCluster } from '@/features/cluster/data-access/cluster-provider'
@@ -7,6 +7,7 @@ import { AuthContext, type Auth } from '@/features/wallet/use-auth'
 import { describeWalletError, WALLET_NOT_FOUND } from '@/features/wallet/util/describe-wallet-error'
 import { formatError } from '@/features/wallet/util/format-error'
 import { hasWalletApp } from '@/features/wallet/util/has-wallet-app'
+import { withoutRetryAfterDecline } from '@/features/wallet/util/without-retry-after-decline'
 
 // Shown inside the wallet app's approval screen.
 const SIGN_IN_STATEMENT =
@@ -22,12 +23,19 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
 function useAuthState(): Auth {
   const wallet = useMobileWallet()
+  // The same authorization store wallet.signIn() uses, so the account it saves is the one every screen reads.
+  const { authorizeSessionWithSignIn } = useAuthorization({
+    chain: wallet.chain,
+    identity: wallet.identity,
+    store: wallet.store,
+  })
   const { cluster } = useAppCluster()
   const account = wallet.account ?? null
 
   async function signInWithWallet(payload: SignInPayload) {
     try {
-      return await wallet.signIn(payload)
+      // wallet.signIn(), except that a decline ends it: without the guard wallet-ui asks the wallet a second time.
+      return await transact((session) => authorizeSessionWithSignIn(withoutRetryAfterDecline(session), payload))
     } catch (cause) {
       // With no wallet installed MWA may report a cancellation; say what actually happened.
       if (!(await hasWalletApp())) {

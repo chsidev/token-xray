@@ -1,10 +1,8 @@
 import { formatError } from '@/features/wallet/util/format-error'
+import { isAuthorizationDeclined } from '@/features/wallet/util/without-retry-after-decline'
 
 /** MWA's code when no installed app handles the `solana-wallet:` hand-off. */
 export const WALLET_NOT_FOUND = 'ERROR_WALLET_NOT_FOUND'
-
-// MWA's JSON-RPC code when the person declines in the wallet app (ERROR_AUTHORIZATION_FAILED).
-const MWA_AUTHORIZATION_DECLINED = '-1'
 
 export type WalletErrorKind = 'no_wallet' | 'cancelled' | 'failed'
 
@@ -48,7 +46,7 @@ function classifyWalletError(error: unknown): WalletErrorKind {
     message.includes('CancellationException') ||
     message.includes('cancelled by user') ||
     // ...or declined the request inside it.
-    code === MWA_AUTHORIZATION_DECLINED
+    isAuthorizationDeclined(error)
   ) {
     return 'cancelled'
   }
