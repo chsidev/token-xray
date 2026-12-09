@@ -41,6 +41,8 @@ export type ButtonProps = {
   onPress?: () => void
   /** `lg` is 52 px tall, `md` 44 px; both meet the 44 px touch target. */
   size?: 'lg' | 'md'
+  /** Makes it an on/off toggle: a screen reader hears "toggle button" and whether it is on. */
+  toggled?: boolean
   variant?: ButtonVariant
 }
 
@@ -54,6 +56,7 @@ export function Button({
   loading = false,
   onPress,
   size = 'lg',
+  toggled,
   variant = 'primary',
 }: ButtonProps) {
   const style = disabled ? disabledStyle[variant] : variants[variant]
@@ -63,8 +66,8 @@ export function Button({
     <Pressable
       accessibilityHint={accessibilityHint}
       accessibilityLabel={accessibilityLabel ?? children}
-      accessibilityRole="button"
-      accessibilityState={{ busy: loading, disabled: isInert }}
+      accessibilityRole={toggled === undefined ? 'button' : 'togglebutton'}
+      accessibilityState={{ busy: loading, checked: toggled, disabled: isInert }}
       className={cx(
         'flex-row items-center justify-center gap-2.5 rounded-md px-5',
         size === 'lg' ? 'h-13' : 'h-11',

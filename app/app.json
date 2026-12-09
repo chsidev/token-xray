@@ -55,7 +55,15 @@
           "microphonePermission": false,
           "recordAudioAndroid": false
         }
-      ]
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#7FE3FF",
+          "icon": "./assets/images/notification-icon.png"
+        }
+      ],
+      "expo-background-task"
     ],
     "scheme": "tokenxray",
     "slug": "token-xray",

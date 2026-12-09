@@ -2,11 +2,13 @@ import { createMMKV } from 'react-native-mmkv'
 
 /**
  * Every key the app persists. Versioned so a later shape change can migrate instead of misreading old data.
- *  - recent:    recent checks (Task 7)
- *  - watch:     watched tokens and their last snapshot (Task 8)
- *  - onboarded: onboarding was shown (Task 10)
+ *  - recent:      recent checks (Task 7)
+ *  - watch:       watched tokens and their last snapshot (Task 8)
+ *  - alertsAsked: the app has asked Android for permission to show watch alerts (Task 8)
+ *  - onboarded:   onboarding was shown (Task 10)
  */
 export const STORAGE_KEYS = {
+  alertsAsked: 'xray.alerts-asked.v1',
   onboarded: 'xray.onboarded.v1',
   recent: 'xray.recent.v1',
   watch: 'xray.watch.v1',

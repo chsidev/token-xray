@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { recent, recentEntryFor } from '@/features/input/recent'
 import { useGoBack } from '@/features/shell/use-go-back'
+import { WatchButton } from '@/features/watch/WatchButton'
 import { announce, outcomeAnnouncement, type ScanOutcome } from '@/features/xray/announce'
 import { ReportErrorView } from '@/features/xray/ReportErrorView'
 import { ReportView } from '@/features/xray/ReportView'
@@ -39,7 +40,9 @@ export function ResultScreen({ address }: { address: string }) {
     body = <ReportErrorView address={address} failedAt={0} kind="invalid" onBack={goBack} onRetry={goBack} />
   } else if (scan.revealed && report && verdict) {
     outcome = { verdict }
-    body = <ReportView report={report} verdict={verdict} />
+    body = (
+      <ReportView footerActions={<WatchButton report={report} verdict={verdict} />} report={report} verdict={verdict} />
+    )
   } else if (scan.revealed && error) {
     outcome = { address, errorKind: error.kind }
     body = (

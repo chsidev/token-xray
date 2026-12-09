@@ -7,6 +7,9 @@ import { StatusBar } from 'expo-status-bar'
 import { AppProviders } from '@/features/core/data-access/app-providers'
 import { IncomingShare } from '@/features/input/IncomingShare'
 import { useLaunchSplash } from '@/features/shell/use-launch-splash'
+import { AlertTaps } from '@/features/watch/notify'
+// Also defines the background task at module level (the entry imports it too, for headless runs).
+import { useWatchTaskSync } from '@/features/watch/task'
 import { ToastHost } from '@/theme/components/Toast'
 import { useAppFonts } from '@/theme/fonts'
 import { colors, motion } from '@/theme/tokens'
@@ -18,12 +21,13 @@ SplashScreen.setOptions({ duration: motion.base, fade: true })
 // A screen opened from a link (share sheet, notification) still has the tabs underneath to go back to.
 export const unstable_settings = { anchor: '(tabs)' }
 
-// The result slides in from the right; a cold start from a share keeps the splash up until it has.
+// The result slides in from the right; a cold start from a share or an alert keeps the splash up until it has.
 const RESULT_SLIDE_MS = 400
 
 export default function RootLayout() {
   const fontsReady = useAppFonts()
   const splash = useLaunchSplash(fontsReady)
+  useWatchTaskSync()
 
   if (!fontsReady) {
     return null
@@ -39,6 +43,7 @@ export default function RootLayout() {
         <Stack.Screen name="onboarding" options={{ animation: 'fade', gestureEnabled: false }} />
       </Stack>
       <IncomingShare onHandled={(action) => splash.releaseAfter(action.kind === 'one' ? RESULT_SLIDE_MS : 0)} />
+      <AlertTaps onOpened={() => splash.releaseAfter(RESULT_SLIDE_MS)} />
       <ToastHost />
     </AppProviders>
   )

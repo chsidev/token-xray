@@ -30,7 +30,7 @@ export type StatusStyle = { fg: string; soft: string; line: string; label: strin
 /** Every status pairs its colour with an icon and a word; never show the colour alone. */
 export const status: Record<Status, StatusStyle> = {
   red: { fg: '#FF6F61', soft: '#351817', line: '#5A2420', label: 'Red flag' },
-  yellow: { fg: '#FFD36E', soft: '#33280F', line: '#54421A', label: 'Watch' },
+  yellow: { fg: '#FFD36E', soft: '#33280F', line: '#54421A', label: 'Caution' },
   green: { fg: '#5EE0B0', soft: '#0F2E25', line: '#1D4A3C', label: 'OK' },
   unknown: { fg: '#A9B4C2', soft: '#1A2330', line: '#2A3644', label: 'Not checked' },
 }
