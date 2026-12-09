@@ -40,7 +40,22 @@
       "expo-status-bar",
       "expo-font",
       "./plugins/with-short-cmake-object-paths",
-      "expo-image"
+      "expo-image",
+      [
+        "expo-share-intent",
+        {
+          "androidIntentFilters": ["text/*"],
+          "disableIOS": true
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Token X-ray uses the camera only to read token QR codes.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ]
     ],
     "scheme": "tokenxray",
     "slug": "token-xray",

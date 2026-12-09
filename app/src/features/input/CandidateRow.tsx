@@ -1,7 +1,7 @@
 import type { Candidate } from '@xray/shared'
 import { Pressable, View } from 'react-native'
 
-import { candidateHint } from '@/features/input/resolve-paste'
+import { candidateHint } from '@/features/input/candidate-action'
 import { ellipsify } from '@/features/wallet/util/ellipsify'
 import { Icon } from '@/theme/components/Icon'
 import { Text } from '@/theme/components/Text'

@@ -93,3 +93,9 @@ export const motion = {
 
 /** Minimum touch target edge, in px. */
 export const TOUCH_TARGET = 44
+
+/** How much of the ground colour covers what sits behind a sheet or around the QR viewfinder. */
+export const SCRIM_OPACITY = 0.78
+
+/** Lifts something that floats over the content (a toast) off the cards beneath it. */
+export const OVERLAY_SHADOW = '0px 12px 32px 0px rgba(0, 0, 0, 0.55)'

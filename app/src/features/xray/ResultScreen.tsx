@@ -4,6 +4,7 @@ import { StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { recent, recentEntryFor } from '@/features/input/recent'
 import { useGoBack } from '@/features/shell/use-go-back'
 import { announce, outcomeAnnouncement, type ScanOutcome } from '@/features/xray/announce'
 import { ReportErrorView } from '@/features/xray/ReportErrorView'
@@ -60,6 +61,14 @@ export function ResultScreen({ address }: { address: string }) {
       announce(announcement)
     }
   }, [announcement])
+
+  // A report the person has seen goes on Home's recent checks (errors don't). Once per report, not per render.
+  const shownReport = scan.revealed && report && verdict ? report : null
+  useEffect(() => {
+    if (shownReport && verdict) {
+      recent.add(recentEntryFor(shownReport, verdict, new Date()))
+    }
+  }, [shownReport, verdict])
 
   return (
     <View className="flex-1 bg-ground" style={{ paddingTop: insets.top }}>

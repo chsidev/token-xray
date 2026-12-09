@@ -17,14 +17,17 @@ export type StorageKey = (typeof STORAGE_KEYS)[keyof typeof STORAGE_KEYS]
 // MMKV is synchronous and works in headless background JS, which the watchlist task needs.
 const mmkv = createMMKV({ id: 'token-xray' })
 
-/** Reads a JSON value. Missing or unreadable data returns undefined, so callers fall back to a default. */
-export function readJson<T>(key: StorageKey): T | undefined {
+/**
+ * Reads a JSON value. Missing or unreadable data returns undefined, so callers fall back to a default. The result
+ * is `unknown` on purpose: data on disk may be from an older build or damaged, so each reader checks its shape.
+ */
+export function readJson(key: StorageKey): unknown {
   const raw = mmkv.getString(key)
   if (raw === undefined) {
     return undefined
   }
   try {
-    return JSON.parse(raw) as T
+    return JSON.parse(raw) as unknown
   } catch {
     if (__DEV__) {
       console.warn(`storage: ignoring unreadable JSON under ${key}`)
@@ -33,7 +36,7 @@ export function readJson<T>(key: StorageKey): T | undefined {
   }
 }
 
-export function writeJson<T>(key: StorageKey, value: T): void {
+export function writeJson(key: StorageKey, value: unknown): void {
   mmkv.set(key, JSON.stringify(value))
 }
 

@@ -10,7 +10,13 @@ const report = {
   address: USDC,
   community: { susReports: 0 },
   fetchedAt: '2026-12-09T12:00:00Z',
-  liquidity: { oldestPoolCreatedAt: null, poolCount: 0, topPool: null, totalReserveUsd: null, tx: { h1: null, h24: null } },
+  liquidity: {
+    oldestPoolCreatedAt: null,
+    poolCount: 0,
+    topPool: null,
+    totalReserveUsd: null,
+    tx: { h1: null, h24: null },
+  },
   partial: [],
   resolvedFrom: 'token',
   security: {},
@@ -202,7 +208,9 @@ describe('isXrayReport', () => {
     expect(isXrayReport({ ...report, liquidity: oldLiquidity })).toBe(false)
     const window = { buys: 3, buyers: 2, sells: 4, sellers: 3 }
     expect(isXrayReport({ ...report, liquidity: { ...report.liquidity, tx: { h1: window, h24: null } } })).toBe(true)
-    expect(isXrayReport({ ...report, liquidity: { ...report.liquidity, tx: { h1: { buys: 3, sells: 4 }, h24: null } } })).toBe(false)
+    expect(
+      isXrayReport({ ...report, liquidity: { ...report.liquidity, tx: { h1: { buys: 3, sells: 4 }, h24: null } } }),
+    ).toBe(false)
   })
 })
 

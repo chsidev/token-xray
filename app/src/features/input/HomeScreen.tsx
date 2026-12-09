@@ -3,8 +3,9 @@ import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 
+import { resolveText } from '@/features/input/candidate-action'
 import { CandidateRow } from '@/features/input/CandidateRow'
-import { resolvePaste } from '@/features/input/resolve-paste'
+import { RecentChecks } from '@/features/input/RecentChecks'
 import { ActionRow } from '@/theme/components/ActionRow'
 import { BrandMark } from '@/theme/components/BrandMark'
 import { Button } from '@/theme/components/Button'
@@ -33,7 +34,7 @@ export function HomeScreen() {
     if (!hasInput) {
       return
     }
-    const outcome = resolvePaste(input)
+    const outcome = resolveText(input)
     setError(outcome.kind === 'none' ? 'No Solana token address found.' : null)
     setChoices(outcome.kind === 'many' ? outcome.candidates : null)
     if (outcome.kind === 'one') {
@@ -98,6 +99,8 @@ export function HomeScreen() {
         subtitle="Point your camera at a token's code"
         title="Scan a QR code"
       />
+
+      <RecentChecks onOpen={open} />
     </Screen>
   )
 }

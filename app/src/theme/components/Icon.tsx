@@ -11,6 +11,15 @@ const glyphs = {
   alert: { viewBox: 16, draw: () => <Path d="M8 3v6M8 12.5v.5" /> },
   back: { viewBox: 22, draw: () => <Path d="M14 4l-7 7 7 7" /> },
   bell: { viewBox: 22, draw: () => <Path d="M5.5 15.5V10a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H4zM9 19.5h4" /> },
+  camera: {
+    viewBox: 22,
+    draw: () => (
+      <>
+        <Path d="M4.5 7.5h2.6l1.5-2.2h4.8l1.5 2.2h2.6a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 3 16.5V9a1.5 1.5 0 0 1 1.5-1.5z" />
+        <Circle cx={11} cy={12.5} r={3.2} />
+      </>
+    ),
+  },
   check: { viewBox: 16, draw: () => <Path d="M3.5 8.5l3 3 6-7" /> },
   chevron: { viewBox: 22, draw: () => <Path d="M8 4l7 7-7 7" /> },
   clock: {
@@ -111,6 +120,8 @@ const glyphs = {
       </>
     ),
   },
+  /** The phone's flashlight. */
+  torch: { viewBox: 22, draw: () => <Path d="M12.5 2.5L5 12.5h5.5l-1 7 7.5-10h-5.5z" /> },
   /** Price went up. */
   up: { viewBox: 16, draw: () => <Path d="M8 13V3.5M3.5 8L8 3.5 12.5 8" /> },
   wallet: {

@@ -1,28 +1,41 @@
-import { View } from 'react-native'
+import { useCameraPermissions } from 'expo-camera'
+import { useEffect } from 'react'
+import { AppState, Linking } from 'react-native'
 
+import { cameraAccess } from '@/features/input/camera-access'
+import { QrScanner } from '@/features/input/QrScanner'
 import { useGoBack } from '@/features/shell/use-go-back'
 import { Button } from '@/theme/components/Button'
-import { Icon } from '@/theme/components/Icon'
+import { EmptyState } from '@/theme/components/EmptyState'
 import { Screen } from '@/theme/components/Screen'
-import { Text } from '@/theme/components/Text'
 import { TopBar } from '@/theme/components/TopBar'
-import { cx } from '@/theme/cx'
-import { colors } from '@/theme/tokens'
 
-const corners = [
-  'left-0 top-0 rounded-tl-2xl border-l-[3px] border-t-[3px]',
-  'right-0 top-0 rounded-tr-2xl border-r-[3px] border-t-[3px]',
-  'bottom-0 left-0 rounded-bl-2xl border-b-[3px] border-l-[3px]',
-  'bottom-0 right-0 rounded-br-2xl border-b-[3px] border-r-[3px]',
-]
+/** The same words as the permission text in app.json. */
+const CAMERA_PURPOSE = 'Token X-ray uses the camera only to read token QR codes.'
 
-/** Reads a token's QR code. This shell shows the frame and the way back to pasting. */
+/** Reads a token's QR code. Until the camera is allowed it explains why it's needed and how to allow it. */
 export function ScanScreen() {
   const goBack = useGoBack()
+  const [permission, requestPermission, getPermission] = useCameraPermissions()
+  const access = cameraAccess(permission)
+
+  // Back from Settings: read the answer again, so turning the camera on there takes effect straight away.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        getPermission().catch(() => undefined)
+      }
+    })
+    return () => subscription.remove()
+  }, [getPermission])
+
+  if (access === 'granted') {
+    return <QrScanner onClose={goBack} />
+  }
 
   return (
     <Screen
-      contentClassName="items-center justify-center gap-8"
+      contentClassName="justify-center"
       edges={['top', 'bottom']}
       footer={
         <Button icon="paste" onPress={goBack} variant="secondary">
@@ -32,15 +45,32 @@ export function ScanScreen() {
       header={<TopBar action="close" onAction={goBack} title="Scan a QR code" />}
       scroll={false}
     >
-      <View accessibilityLabel="QR code frame" className="size-70 items-center justify-center rounded-2xl bg-surface">
-        {corners.map((corner) => (
-          <View className={cx('absolute size-12 border-accent', corner)} key={corner} />
-        ))}
-        <Icon color={colors.line3} name="scan" size={64} strokeWidth={1.5} />
-      </View>
-      <Text className="max-w-80 text-center" tone="ink-2">
-        {"Point the camera at a token's QR code, on a poster, a website or another phone."}
-      </Text>
+      {access === 'ask' ? (
+        <EmptyState
+          actions={
+            <Button icon="camera" onPress={() => requestPermission().catch(() => undefined)}>
+              Allow camera
+            </Button>
+          }
+          body={`${CAMERA_PURPOSE} Nothing is recorded or saved.`}
+          icon="camera"
+          title="Scan with your camera"
+        />
+      ) : access === 'denied' ? (
+        <EmptyState
+          actions={
+            <Button
+              accessibilityHint="Opens this app's page in Android Settings."
+              onPress={() => Linking.openSettings().catch(() => undefined)}
+            >
+              Open settings
+            </Button>
+          }
+          body={`${CAMERA_PURPOSE} To scan, turn on camera access for Token X-ray in Settings.`}
+          icon="camera"
+          title="Camera access is off"
+        />
+      ) : null}
     </Screen>
   )
 }

@@ -1,14 +1,18 @@
 import { extractCandidates, type Candidate } from '@xray/shared'
 
-/** What the Check button does with the text in the field. */
-export type PasteOutcome =
+/**
+ * What to do with the addresses found in some text: pasted, shared from another app, or read from a QR code.
+ * Every entry point makes the same decision; only how it says "nothing found" differs.
+ */
+export type CandidateAction =
+  /** No Solana address in it: say so. */
   | { kind: 'none' }
+  /** Exactly one: open its X-ray straight away. */
   | { kind: 'one'; address: string }
   /** Up to 5 (extractCandidates' cap), in the order they appear: the person picks one. */
   | { kind: 'many'; candidates: Candidate[] }
 
-export function resolvePaste(input: string): PasteOutcome {
-  const candidates = extractCandidates(input)
+export function candidateAction(candidates: readonly Candidate[]): CandidateAction {
   const [first] = candidates
   if (!first) {
     return { kind: 'none' }
@@ -16,7 +20,12 @@ export function resolvePaste(input: string): PasteOutcome {
   if (candidates.length === 1) {
     return { address: first.address, kind: 'one' }
   }
-  return { candidates, kind: 'many' }
+  return { candidates: [...candidates], kind: 'many' }
+}
+
+/** Finds the addresses in `text` and decides what to do with them. */
+export function resolveText(text: string): CandidateAction {
+  return candidateAction(extractCandidates(text))
 }
 
 /** How a candidate was found, in words: from a token page link, a pool (trading pair) link, or a bare address. */

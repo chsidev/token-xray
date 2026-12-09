@@ -3,9 +3,11 @@ import '../global.css'
 import * as SplashScreen from 'expo-splash-screen'
 import { Stack } from 'expo-router/stack'
 import { StatusBar } from 'expo-status-bar'
-import { useEffect } from 'react'
 
 import { AppProviders } from '@/features/core/data-access/app-providers'
+import { IncomingShare } from '@/features/input/IncomingShare'
+import { useLaunchSplash } from '@/features/shell/use-launch-splash'
+import { ToastHost } from '@/theme/components/Toast'
 import { useAppFonts } from '@/theme/fonts'
 import { colors, motion } from '@/theme/tokens'
 
@@ -16,14 +18,12 @@ SplashScreen.setOptions({ duration: motion.base, fade: true })
 // A screen opened from a link (share sheet, notification) still has the tabs underneath to go back to.
 export const unstable_settings = { anchor: '(tabs)' }
 
+// The result slides in from the right; a cold start from a share keeps the splash up until it has.
+const RESULT_SLIDE_MS = 400
+
 export default function RootLayout() {
   const fontsReady = useAppFonts()
-
-  useEffect(() => {
-    if (fontsReady) {
-      SplashScreen.hideAsync().catch(() => undefined)
-    }
-  }, [fontsReady])
+  const splash = useLaunchSplash(fontsReady)
 
   if (!fontsReady) {
     return null
@@ -38,6 +38,8 @@ export default function RootLayout() {
         <Stack.Screen name="scan" options={{ animation: 'slide_from_bottom' }} />
         <Stack.Screen name="onboarding" options={{ animation: 'fade', gestureEnabled: false }} />
       </Stack>
+      <IncomingShare onHandled={(action) => splash.releaseAfter(action.kind === 'one' ? RESULT_SLIDE_MS : 0)} />
+      <ToastHost />
     </AppProviders>
   )
 }
