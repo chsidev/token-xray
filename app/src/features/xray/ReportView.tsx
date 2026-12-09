@@ -1,8 +1,9 @@
 import type { Verdict, XrayReport } from '@xray/shared'
 import { useMemo, type ReactNode } from 'react'
-import { Linking, Pressable, View } from 'react-native'
+import { View } from 'react-native'
 
 import { CheckRow } from '@/features/xray/CheckRow'
+import { GeckoTerminalCredit } from '@/features/xray/GeckoTerminalCredit'
 import { bySeverity } from '@/features/xray/severity'
 import { TokenHeader } from '@/features/xray/TokenHeader'
 import { VerdictHero } from '@/features/xray/VerdictHero'
@@ -10,8 +11,6 @@ import { Icon } from '@/theme/components/Icon'
 import { Screen } from '@/theme/components/Screen'
 import { Text } from '@/theme/components/Text'
 import { colors } from '@/theme/tokens'
-
-const GECKOTERMINAL_URL = 'https://www.geckoterminal.com'
 
 export type ReportViewProps = {
   /** Actions under the checks, above the attribution. Task 8 puts the Watch button here. */
@@ -54,20 +53,7 @@ export function ReportView({ footerActions, report, verdict }: ReportViewProps) 
 
       {footerActions}
 
-      <Pressable
-        accessibilityHint="Opens geckoterminal.com in your browser."
-        accessibilityLabel="On-chain data powered by GeckoTerminal"
-        accessibilityRole="link"
-        className="min-h-11 flex-row items-center justify-center gap-1.5 self-center rounded-sm px-3 active:bg-surface-2"
-        onPress={() => {
-          Linking.openURL(GECKOTERMINAL_URL).catch(() => undefined)
-        }}
-      >
-        <Text className="underline" tone="muted" variant="caption">
-          On-chain data powered by GeckoTerminal
-        </Text>
-        <Icon color={colors.muted} name="external" size={12} />
-      </Pressable>
+      <GeckoTerminalCredit />
     </Screen>
   )
 }

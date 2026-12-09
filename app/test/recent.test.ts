@@ -1,4 +1,4 @@
-import type { Verdict, XrayReport } from '@xray/shared'
+import { evaluate, type Verdict, type XrayReport } from '@xray/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
@@ -206,13 +206,97 @@ describe('recentEntryFor', () => {
 })
 
 describe('recentSummary', () => {
-  it('says what the result card headline said', () => {
-    expect(recentSummary({ reds: 2, tone: 'red', yellows: 3 })).toBe('2 red flags')
-    expect(recentSummary({ reds: 1, tone: 'red', yellows: 0 })).toBe('1 red flag')
-    expect(recentSummary({ reds: 0, tone: 'yellow', yellows: 1 })).toBe('1 thing to watch')
-    expect(recentSummary({ reds: 0, tone: 'yellow', yellows: 3 })).toBe('3 things to watch')
-    expect(recentSummary({ reds: 0, tone: 'green', yellows: 0 })).toBe('No red flags found')
-    expect(recentSummary({ reds: 0, tone: 'unknown', yellows: 0 })).toBe('Not enough data')
+  const NOW = new Date('2026-12-09T12:00:00.000Z')
+  const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString()
+  const window = (buys: number, sells: number) => ({ buyers: buys, buys, sellers: sells, sells })
+
+  /** A listed-looking healthy token: every check comes back OK (the same shape shared's verdict tests start from). */
+  function healthy(): XrayReport {
+    return {
+      address: BONK,
+      community: { susReports: 0 },
+      fetchedAt: NOW.toISOString(),
+      liquidity: {
+        oldestPoolCreatedAt: ago(90),
+        poolCount: 3,
+        topPool: {
+          address: 'Pool',
+          createdAt: ago(90),
+          dex: 'raydium',
+          h1: window(100, 80),
+          h24: window(1000, 900),
+          lockedLiquidityPct: 95,
+          reserveUsd: 500_000,
+        },
+        totalReserveUsd: 600_000,
+        tx: { h1: window(100, 80), h24: window(1000, 900) },
+      },
+      partial: [],
+      resolvedFrom: 'token',
+      security: {
+        developerHoldingPct: 1,
+        freezeAuthority: 'no',
+        gtScore: 90,
+        gtVerified: false,
+        holdersCount: 5000,
+        isHoneypot: false,
+        mintAuthority: 'no',
+        top10Pct: 20,
+      },
+      token: {
+        change24hPct: 1,
+        coingeckoCoinId: null,
+        imageUrl: null,
+        name: 'Bonk',
+        priceUsd: 0.00002,
+        symbol: 'BONK',
+      },
+    }
+  }
+
+  const reportWith = (change: (r: XrayReport) => void): XrayReport => {
+    const r = healthy()
+    change(r)
+    return r
+  }
+
+  it("shows exactly the result card's headline, from real evaluate() output, for every tone", () => {
+    const reports: XrayReport[] = [
+      // red: almost no liquidity, plus a yellow that must not change the headline
+      reportWith((r) => {
+        r.liquidity.totalReserveUsd = 100
+        r.community.susReports = 1
+      }),
+      // yellow: one person reported a pool
+      reportWith((r) => (r.community.susReports = 1)),
+      // green
+      healthy(),
+      // unknown: most checks have no data ("Not enough data")
+      reportWith((r) => {
+        r.security.mintAuthority = null
+        r.security.freezeAuthority = null
+        r.security.isHoneypot = null
+        r.liquidity.totalReserveUsd = null
+        r.liquidity.oldestPoolCreatedAt = null
+        r.security.top10Pct = null
+      }),
+    ]
+    const verdicts = reports.map((r) => evaluate(r, NOW))
+    expect(verdicts.map((v) => v.tone)).toEqual(['red', 'yellow', 'green', 'unknown'])
+    reports.forEach((report, i) => {
+      const verdict = verdicts[i]!
+      expect(recentSummary(recentEntryFor(report, verdict, NOW))).toBe(verdict.headline)
+    })
+  })
+
+  it('still reads right after the entry has been stored and read back', () => {
+    const report = reportWith((r) => (r.liquidity.totalReserveUsd = 100))
+    const verdict = evaluate(report, NOW)
+    const storage = memoryStorage()
+    createRecentStore(storage).add(recentEntryFor(report, verdict, NOW))
+    // A fresh store reads what the first one wrote (JSON round trip), like the next launch would.
+    const stored = createRecentStore(storage).list()[0]!
+    expect(recentSummary(stored)).toBe(verdict.headline)
   })
 })
 

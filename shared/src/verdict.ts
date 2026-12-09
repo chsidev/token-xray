@@ -220,12 +220,22 @@ export const CHECK_TITLES: readonly { id: CheckId; title: string }[] = SPECS.map
 const lacksData = (reds: number, yellows: number, unknowns: number, total: number): boolean =>
   reds === 0 && yellows === 0 && unknowns * 2 > total;
 
-/** The headline and its tone together, so a "Not enough data" headline can never sit in a green card. */
+/**
+ * The verdict headline for a tone and its counts: "2 red flags", "1 thing to watch", "No red flags found",
+ * "Not enough data". The only place this copy lives, so the result card and anything that repeats it later (the
+ * app's recent checks) can't drift apart.
+ */
+export function headlineFor({ tone, reds, yellows }: { tone: Status; reds: number; yellows: number }): string {
+  if (tone === 'unknown') return 'Not enough data';
+  if (tone === 'red') return plural(reds, 'red flag');
+  if (tone === 'yellow') return plural(yellows, 'thing to watch', 'things to watch');
+  return 'No red flags found';
+}
+
+/** The tone first, then the headline from it, so a "Not enough data" headline can never sit in a green card. */
 function lead(reds: number, yellows: number, unknowns: number, total: number): { headline: string; tone: Status } {
-  if (lacksData(reds, yellows, unknowns, total)) return { headline: 'Not enough data', tone: 'unknown' };
-  if (reds > 0) return { headline: plural(reds, 'red flag'), tone: 'red' };
-  if (yellows > 0) return { headline: plural(yellows, 'thing to watch', 'things to watch'), tone: 'yellow' };
-  return { headline: 'No red flags found', tone: 'green' };
+  const tone: Status = lacksData(reds, yellows, unknowns, total) ? 'unknown' : reds > 0 ? 'red' : yellows > 0 ? 'yellow' : 'green';
+  return { headline: headlineFor({ tone, reds, yellows }), tone };
 }
 
 /** Counts of each non-empty category joined with " · "; says so plainly when everything is clean. */

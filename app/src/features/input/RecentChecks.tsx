@@ -4,11 +4,12 @@ import { View } from 'react-native'
 
 import { recent, useRecentChecks } from '@/features/input/recent'
 import { RecentRow } from '@/features/input/RecentRow'
+import { GeckoTerminalCredit } from '@/features/xray/GeckoTerminalCredit'
 import { Button } from '@/theme/components/Button'
 import { Sheet } from '@/theme/components/Sheet'
 import { Text } from '@/theme/components/Text'
 
-/** The tokens checked on this phone, newest first. Shows nothing until there is one. */
+/** The tokens checked on this phone, newest first, with the GeckoTerminal credit. Shows nothing until there is one. */
 export function RecentChecks({ onOpen }: { onOpen: (address: string) => void }) {
   const entries = useRecentChecks()
   const [confirming, setConfirming] = useState(false)
@@ -46,6 +47,8 @@ export function RecentChecks({ onOpen }: { onOpen: (address: string) => void }) 
               />
             ))}
           </View>
+          {/* The rows show GeckoTerminal data (names, symbols, verdict counts), so they carry its credit. */}
+          <GeckoTerminalCredit className="mt-2" />
         </View>
       ) : null}
       <Sheet

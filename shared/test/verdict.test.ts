@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHECK_TITLES, evaluate, isListed, type Check, type CheckId, type TxWindow, type XrayReport } from '../src';
+import { CHECK_TITLES, evaluate, headlineFor, isListed, type Check, type CheckId, type TxWindow, type XrayReport } from '../src';
 
 const NOW = new Date('2026-12-09T12:00:00Z');
 const H = 3600_000;
@@ -66,6 +66,39 @@ const get = (r: XrayReport, id: CheckId): Check => {
 
 const ISSUER = 'The issuer can freeze or create tokens. This is normal for company-issued tokens like USDC.';
 const UNKNOWN = "We couldn't check this.";
+
+describe('headlineFor', () => {
+  it('words each tone with its count', () => {
+    expect(headlineFor({ tone: 'red', reds: 1, yellows: 4 })).toBe('1 red flag');
+    expect(headlineFor({ tone: 'red', reds: 3, yellows: 0 })).toBe('3 red flags');
+    expect(headlineFor({ tone: 'yellow', reds: 0, yellows: 1 })).toBe('1 thing to watch');
+    expect(headlineFor({ tone: 'yellow', reds: 0, yellows: 2 })).toBe('2 things to watch');
+    expect(headlineFor({ tone: 'green', reds: 0, yellows: 0 })).toBe('No red flags found');
+    expect(headlineFor({ tone: 'unknown', reds: 0, yellows: 0 })).toBe('Not enough data');
+  });
+  it("is exactly evaluate()'s headline for its tone and counts", () => {
+    const reports = [
+      baseReport(),
+      with_((r) => (r.liquidity.totalReserveUsd = 100)),
+      with_((r) => {
+        r.liquidity.totalReserveUsd = 100;
+        r.community.susReports = 1;
+      }),
+      with_((r) => (r.community.susReports = 1)),
+      with_((r) => {
+        r.security.mintAuthority = null;
+        r.security.freezeAuthority = null;
+        r.security.isHoneypot = null;
+        r.liquidity.totalReserveUsd = null;
+        r.liquidity.oldestPoolCreatedAt = null;
+        r.security.top10Pct = null;
+      }),
+    ];
+    const verdicts = reports.map((r) => evaluate(r, NOW));
+    expect(verdicts.map((v) => v.tone)).toEqual(['green', 'red', 'red', 'yellow', 'unknown']);
+    for (const v of verdicts) expect(headlineFor(v)).toBe(v.headline);
+  });
+});
 
 describe('evaluate: overall', () => {
   it('all green', () => {

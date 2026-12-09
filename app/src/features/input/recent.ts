@@ -1,4 +1,4 @@
-import { formatAge, isSolanaAddress, plural, type Status, type Verdict, type XrayReport } from '@xray/shared'
+import { formatAge, headlineFor, isSolanaAddress, type Status, type Verdict, type XrayReport } from '@xray/shared'
 import { useSyncExternalStore } from 'react'
 
 import { readJson, removeKey, STORAGE_KEYS, writeJson } from '@/lib/storage'
@@ -155,18 +155,12 @@ export function recentEntryFor(report: XrayReport, verdict: Verdict, now: Date):
   }
 }
 
-/** The verdict's headline, rebuilt from the counts: "2 red flags", "1 thing to watch", "No red flags found". */
+/**
+ * The chip on a recent row: the result card's own headline ("2 red flags", "1 thing to watch", ...), worded by
+ * shared's headlineFor so the two can't drift apart.
+ */
 export function recentSummary(entry: Pick<RecentEntry, 'reds' | 'tone' | 'yellows'>): string {
-  switch (entry.tone) {
-    case 'red':
-      return plural(entry.reds, 'red flag')
-    case 'yellow':
-      return plural(entry.yellows, 'thing to watch', 'things to watch')
-    case 'green':
-      return 'No red flags found'
-    case 'unknown':
-      return 'Not enough data'
-  }
+  return headlineFor(entry)
 }
 
 /** "just now", "5 minutes ago", "3 days ago". A time a little in the future (clock change) reads as just now. */
