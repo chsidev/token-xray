@@ -333,7 +333,7 @@ export async function buildSnapshots(
           address,
           symbol: report.token.symbol,
           priceUsd: num(prices.token_prices?.[address]),
-          totalReserveUsd: num(prices.total_reserve_in_usd?.[address]),
+          totalReserveUsd: computedReserve(prices.total_reserve_in_usd?.[address]) ?? report.liquidity.totalReserveUsd,
           reds: evaluate(report, now).reds,
           at: now.toISOString(),
         };

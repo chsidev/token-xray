@@ -655,6 +655,17 @@ describe('buildSnapshots', () => {
     expect(bonk.priceUsd).toBeCloseTo(0.00000188, 8);
   });
 
+  it('a price total that is not computed yet (below $1) falls back to the report value', async () => {
+    stubFetch({
+      price: () => json({ data: { attributes: { token_prices: { [BONK]: '1' }, total_reserve_in_usd: { [BONK]: '0.0000004' } } } }),
+    });
+    const report = (await buildReport({}, BONK, NOW))!;
+    expect(report.liquidity.totalReserveUsd).toBeCloseTo(399667.4705, 3);
+    const getReport = vi.fn(async () => report);
+    const [snap] = await buildSnapshots({}, [BONK], NOW, getReport);
+    expect(snap!.totalReserveUsd).toBeCloseTo(399667.4705, 3);
+  });
+
   it('omits tokens whose report is null or throws, and uses the injected getter', async () => {
     stubFetch();
     const real = await buildReport({}, BONK, NOW);
