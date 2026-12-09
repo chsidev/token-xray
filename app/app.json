@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#0B1016",
+        "foregroundImage": "./assets/images/android-icon-foreground.png",
+        "monochromeImage": "./assets/images/android-icon-monochrome.png"
+      },
+      "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
+      "package": "com.chsidev.tokenxray",
+      "predictiveBackGestureEnabled": false
+    },
+    "backgroundColor": "#0B1016",
+    "experiments": {
+      "reactCompiler": true,
+      "typedRoutes": true
+    },
+    "icon": "./assets/images/icon.png",
+    "name": "Token X-ray",
+    "orientation": "portrait",
+    "plugins": [
+      [
+        "expo-dev-client",
+        {
+          "showMenuAtLaunch": false,
+          "skipOnboarding": true
+        }
+      ],
+      "expo-router",
+      [
+        "expo-splash-screen",
+        {
+          "android": {
+            "image": "./assets/images/splash-icon.png",
+            "imageWidth": 76
+          },
+          "backgroundColor": "#0B1016"
+        }
+      ],
+      "expo-status-bar",
+      "expo-font",
+      "./plugins/with-short-cmake-object-paths"
+    ],
+    "scheme": "tokenxray",
+    "slug": "token-xray",
+    "userInterfaceStyle": "dark"
+  }
+}

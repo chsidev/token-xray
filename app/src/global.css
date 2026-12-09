@@ -1,0 +1,97 @@
+@import 'tailwindcss';
+@import 'uniwind';
+
+/*
+ * Token X-ray design tokens. The single source for Uniwind class names.
+ * src/theme/tokens.ts mirrors these values for JS-side use (icons, StatusBar, navigation, reanimated):
+ * change both together.
+ */
+@theme {
+  /* Only our palette exists: no stock Tailwind colours, so no template blues can creep in. */
+  --color-*: initial;
+  --color-transparent: transparent;
+
+  /* Ground and surfaces: a dark radiograph. */
+  --color-ground: #0b1016;
+  --color-chrome: #0f151c;
+  --color-surface: #131a22;
+  --color-surface-2: #1a2330;
+
+  /* Hairlines, from quiet to strong. */
+  --color-line: #222c38;
+  --color-line-2: #26313f;
+  --color-line-3: #2a3644;
+  --color-line-chrome: #1f2833;
+
+  /* Text. faint is for secondary text only. */
+  --color-ink: #eef2f6;
+  --color-ink-2: #c4cdd8;
+  --color-muted: #a9b4c2;
+  --color-faint: #8793a3;
+
+  /* The one glowing accent. */
+  --color-accent: #7fe3ff;
+  --color-accent-ink: #0b1016;
+  --color-accent-soft: #0f2733;
+  --color-accent-line: #1f3a48;
+
+  /* Status colours: always paired with an icon and a word. */
+  --color-red: #ff6f61;
+  --color-red-soft: #351817;
+  --color-red-line: #5a2420;
+  --color-yellow: #ffd36e;
+  --color-yellow-soft: #33280f;
+  --color-yellow-line: #54421a;
+  --color-green: #5ee0b0;
+  --color-green-soft: #0f2e25;
+  --color-green-line: #1d4a3c;
+  --color-unknown: #a9b4c2;
+  --color-unknown-soft: #1a2330;
+  --color-unknown-line: #2a3644;
+
+  /* 4-pt spacing scale: p-1 = 4, p-4 = 16, gap-5 = 20. */
+  --spacing: 4px;
+
+  /* Radii. */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+
+  /* Font families. React Native needs one loaded face per weight (see src/theme/fonts.ts). */
+  --font-*: initial;
+  --font-display: SpaceGrotesk_700Bold;
+  --font-display-medium: SpaceGrotesk_500Medium;
+  --font-body: Inter_400Regular;
+  --font-body-medium: Inter_500Medium;
+  --font-body-semibold: Inter_600SemiBold;
+  --font-body-bold: Inter_700Bold;
+  --font-mono: JetBrainsMono_500Medium;
+  --font-mono-semibold: JetBrainsMono_600SemiBold;
+
+  /* Type scale: size, line height, tracking. */
+  --text-*: initial;
+  --text-display: 34px;
+  --text-display--line-height: 37px;
+  --text-display--letter-spacing: -0.68px;
+  --text-title: 28px;
+  --text-title--line-height: 32px;
+  --text-title--letter-spacing: -0.56px;
+  --text-heading: 20px;
+  --text-heading--line-height: 25px;
+  --text-heading--letter-spacing: -0.2px;
+  --text-headline: 16px;
+  --text-headline--line-height: 22px;
+  --text-body: 15px;
+  --text-body--line-height: 22px;
+  --text-callout: 14px;
+  --text-callout--line-height: 20px;
+  --text-label: 13px;
+  --text-label--line-height: 18px;
+  --text-caption: 12px;
+  --text-caption--line-height: 17px;
+  --text-overline: 12px;
+  --text-overline--line-height: 16px;
+  --text-overline--letter-spacing: 0.96px;
+}
