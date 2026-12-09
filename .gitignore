@@ -1,0 +1,10 @@
+node_modules/
+.env*
+!.env.example
+.dev.vars
+android/
+*.apk
+.expo/
+coverage/
+dist/
+.wrangler/
