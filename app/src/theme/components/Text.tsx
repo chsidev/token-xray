@@ -3,6 +3,7 @@ import { Text as RNText, type TextProps as RNTextProps } from 'react-native'
 import { cx } from '@/theme/cx'
 
 export type TextVariant =
+  | 'numeral'
   | 'display'
   | 'title'
   | 'heading'
@@ -20,6 +21,7 @@ export type TextTone = 'ink' | 'ink-2' | 'muted' | 'faint' | 'accent' | 'accent-
 // Space Grotesk carries the voice, Inter does the reading, JetBrains Mono shows numbers and addresses
 // (`mono` inline, `figure` when the number is the point).
 const variantClass: Record<TextVariant, string> = {
+  numeral: 'font-display text-numeral',
   display: 'font-display text-display',
   title: 'font-display text-title',
   heading: 'font-display text-heading',
@@ -34,6 +36,7 @@ const variantClass: Record<TextVariant, string> = {
 }
 
 const defaultTone: Record<TextVariant, TextTone> = {
+  numeral: 'ink',
   display: 'ink',
   title: 'ink',
   heading: 'ink',
@@ -61,6 +64,7 @@ const toneClass: Record<TextTone, string> = {
 
 // Big type is already big: cap how far it grows with the system font size so it stays on screen.
 const maxScale: Record<TextVariant, number> = {
+  numeral: 1.15,
   display: 1.3,
   title: 1.3,
   heading: 1.5,

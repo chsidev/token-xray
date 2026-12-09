@@ -1,8 +1,10 @@
-import { extractCandidates, plural } from '@xray/shared'
+import { extractCandidates, plural, type Candidate } from '@xray/shared'
 import { useRouter } from 'expo-router'
 import { useState } from 'react'
 import { View } from 'react-native'
 
+import { CandidateRow } from '@/features/input/CandidateRow'
+import { resolvePaste } from '@/features/input/resolve-paste'
 import { ActionRow } from '@/theme/components/ActionRow'
 import { BrandMark } from '@/theme/components/BrandMark'
 import { Button } from '@/theme/components/Button'
@@ -17,22 +19,26 @@ export function HomeScreen() {
   const router = useRouter()
   const [input, setInput] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const candidates = extractCandidates(input)
+  // Set when the text holds several addresses: the person picks which one to X-ray.
+  const [choices, setChoices] = useState<Candidate[] | null>(null)
+  const found = extractCandidates(input).length
   const hasInput = input.trim().length > 0
-  const hint = !hasInput
-    ? SOURCES_HINT
-    : candidates.length > 0
-      ? `Found ${plural(candidates.length, 'address', 'addresses')}.`
-      : undefined
+  const hint = !hasInput ? SOURCES_HINT : found > 0 ? `Found ${plural(found, 'address', 'addresses')}.` : undefined
+
+  function open(address: string) {
+    router.push({ params: { address }, pathname: '/result/[address]' })
+  }
 
   function check() {
-    const [first] = candidates
-    if (!first) {
-      setError("We couldn't find a Solana address in that.")
+    if (!hasInput) {
       return
     }
-    setError(null)
-    router.push({ params: { address: first.address }, pathname: '/result/[address]' })
+    const outcome = resolvePaste(input)
+    setError(outcome.kind === 'none' ? 'No Solana token address found.' : null)
+    setChoices(outcome.kind === 'many' ? outcome.candidates : null)
+    if (outcome.kind === 'one') {
+      open(outcome.address)
+    }
   }
 
   return (
@@ -60,6 +66,7 @@ export function HomeScreen() {
           onChangeText={(text) => {
             setInput(text)
             setError(null)
+            setChoices(null)
           }}
           onSubmitEditing={check}
           placeholder="Paste a Solana address"
@@ -67,9 +74,21 @@ export function HomeScreen() {
           submitBehavior="blurAndSubmit"
           value={input}
         />
-        <Button disabled={!hasInput} icon="xray" onPress={check}>
-          X-ray this token
-        </Button>
+        {choices ? (
+          <View accessibilityLiveRegion="polite" className="gap-2">
+            <Text tone="ink" variant="label">
+              Pick the one to X-ray
+            </Text>
+            {choices.map((candidate) => (
+              <CandidateRow candidate={candidate} key={candidate.address} onPress={() => open(candidate.address)} />
+            ))}
+          </View>
+        ) : (
+          // While the choices are up, each row is the way forward; editing the text brings the button back.
+          <Button disabled={!hasInput} icon="xray" onPress={check}>
+            X-ray this token
+          </Button>
+        )}
       </Card>
 
       <ActionRow

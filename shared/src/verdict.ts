@@ -189,6 +189,9 @@ const SPECS: Spec[] = [
   { id: 'community', title: 'Community reports', source: SRC_COMMUNITY, run: community },
 ];
 
+/** Every check in report order, before any data exists (e.g. for a scanning view). */
+export const CHECK_TITLES: readonly { id: CheckId; title: string }[] = SPECS.map(({ id, title }) => ({ id, title }));
+
 /** Nothing bad found, but more than half the checks could not run. */
 const lacksData = (reds: number, yellows: number, unknowns: number, total: number): boolean =>
   reds === 0 && yellows === 0 && unknowns * 2 > total;

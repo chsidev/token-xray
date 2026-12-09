@@ -70,8 +70,11 @@
   --font-mono: JetBrainsMono_500Medium;
   --font-mono-semibold: JetBrainsMono_600SemiBold;
 
-  /* Type scale: size, line height, tracking. */
+  /* Type scale: size, line height, tracking. numeral is the verdict's count, the one number that leads a report. */
   --text-*: initial;
+  --text-numeral: 72px;
+  --text-numeral--line-height: 70px;
+  --text-numeral--letter-spacing: -2.88px;
   --text-display: 34px;
   --text-display--line-height: 37px;
   --text-display--letter-spacing: -0.68px;

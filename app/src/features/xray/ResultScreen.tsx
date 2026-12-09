@@ -1,57 +1,82 @@
 import { isSolanaAddress } from '@xray/shared'
-import { View } from 'react-native'
+import { useCallback, useState, type ReactNode } from 'react'
+import { StyleSheet, View } from 'react-native'
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useGoBack } from '@/features/shell/use-go-back'
-import { ellipsify } from '@/features/wallet/util/ellipsify'
-import { Button } from '@/theme/components/Button'
-import { Card } from '@/theme/components/Card'
-import { EmptyState } from '@/theme/components/EmptyState'
-import { IconTile } from '@/theme/components/IconTile'
-import { Screen } from '@/theme/components/Screen'
-import { StatusChip } from '@/theme/components/StatusChip'
-import { Text } from '@/theme/components/Text'
+import { ReportErrorView } from '@/features/xray/ReportErrorView'
+import { ReportView } from '@/features/xray/ReportView'
+import { ScanningView } from '@/features/xray/ScanningView'
+import { useReport } from '@/features/xray/useReport'
 import { TopBar } from '@/theme/components/TopBar'
+import { motion } from '@/theme/tokens'
 
-/** The X-ray report for one token. This shell shows the address it was opened with; the report fills it in. */
+/**
+ * The X-ray for one address: the scan, then the report or what went wrong. The top bar stays put while the
+ * scan cross-fades into the answer underneath it.
+ */
 export function ResultScreen({ address }: { address: string }) {
   const goBack = useGoBack()
+  const insets = useSafeAreaInsets()
   const isValid = isSolanaAddress(address)
+  const { error, errorAt, isLoading, report, retry, verdict } = useReport(address)
+  // Each scan is a fresh ScanningView, so a retry replays the whole scan, minimum time included.
+  const [scan, setScan] = useState({ id: 0, revealed: false })
+  const reveal = useCallback(() => setScan((s) => ({ ...s, revealed: true })), [])
+
+  function retryScan() {
+    setScan((s) => ({ id: s.id + 1, revealed: false }))
+    retry()
+  }
+
+  let body: ReactNode = null
+  if (!isValid) {
+    body = <ReportErrorView address={address} failedAt={0} kind="invalid" onBack={goBack} onRetry={goBack} />
+  } else if (scan.revealed && report && verdict) {
+    body = <ReportView report={report} verdict={verdict} />
+  } else if (scan.revealed && error) {
+    body = (
+      <ReportErrorView
+        address={address}
+        failedAt={errorAt}
+        kind={error.kind}
+        onBack={goBack}
+        onRetry={retryScan}
+        retryAfterSec={error.retryAfterSec}
+      />
+    )
+  }
 
   return (
-    <Screen edges={['top', 'bottom']} header={<TopBar onAction={goBack} title="X-ray" />}>
-      {isValid ? (
-        <>
-          <Card padding="lg">
-            <View className="flex-row items-center gap-3">
-              <IconTile icon="xray" />
-              <View className="flex-1 gap-1">
-                <Text variant="overline">Token address</Text>
-                <Text variant="figure">{ellipsify(address)}</Text>
-              </View>
-            </View>
-            <View className="rounded-sm border border-line bg-ground px-3 py-2.5">
-              <Text accessibilityLabel={`Full address ${address}`} selectable variant="mono">
-                {address}
-              </Text>
-            </View>
-            <StatusChip label="Not checked yet" status="unknown" />
-          </Card>
-          <Text className="text-center" variant="caption">
-            From public on-chain data. Not financial advice.
-          </Text>
-        </>
-      ) : (
-        <EmptyState
-          actions={
-            <Button onPress={goBack} variant="secondary">
-              Go back
-            </Button>
-          }
-          body="Token addresses are 32 to 44 letters and numbers. Check what you pasted or scanned and try again."
-          icon="question"
-          title="That isn't a Solana address"
-        />
-      )}
-    </Screen>
+    <View className="flex-1 bg-ground" style={{ paddingTop: insets.top }}>
+      <TopBar onAction={goBack} />
+      <View className="flex-1">
+        {body ? (
+          <Animated.View
+            entering={isValid ? FadeIn.duration(motion.base) : undefined}
+            key={scan.id}
+            style={styles.fill}
+          >
+            {body}
+          </Animated.View>
+        ) : null}
+        {isValid && !scan.revealed ? (
+          <Animated.View
+            entering={scan.id > 0 ? FadeIn.duration(motion.base) : undefined}
+            exiting={FadeOut.duration(motion.base)}
+            key={`scan-${scan.id}`}
+            style={styles.overlay}
+          >
+            <ScanningView address={address} complete={!isLoading} onDone={reveal} />
+          </Animated.View>
+        ) : null}
+      </View>
+    </View>
   )
 }
+
+const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  overlay: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 },
+})

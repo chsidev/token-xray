@@ -72,6 +72,7 @@ export const fonts = {
 
 /** Size / line height / tracking in px, matching the `--text-*` scale. */
 export const typeScale = {
+  numeral: { fontSize: 72, lineHeight: 70, letterSpacing: -2.88 },
   display: { fontSize: 34, lineHeight: 37, letterSpacing: -0.68 },
   title: { fontSize: 28, lineHeight: 32, letterSpacing: -0.56 },
   heading: { fontSize: 20, lineHeight: 25, letterSpacing: -0.2 },

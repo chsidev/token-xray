@@ -3,7 +3,7 @@
   "private": true,
   "workspaces": ["shared", "worker"],
   "scripts": {
-    "test": "npm test --workspaces --if-present",
+    "test": "npm test --workspaces --if-present && npm --prefix app test",
     "typecheck": "npm run typecheck --workspaces --if-present && npm --prefix app run typecheck",
     "lint": "npm run lint --workspaces --if-present && npm --prefix app run lint:check"
   }

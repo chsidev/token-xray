@@ -39,7 +39,8 @@
       ],
       "expo-status-bar",
       "expo-font",
-      "./plugins/with-short-cmake-object-paths"
+      "./plugins/with-short-cmake-object-paths",
+      "expo-image"
     ],
     "scheme": "tokenxray",
     "slug": "token-xray",

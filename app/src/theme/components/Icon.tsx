@@ -13,8 +13,34 @@ const glyphs = {
   bell: { viewBox: 22, draw: () => <Path d="M5.5 15.5V10a5.5 5.5 0 0 1 11 0v5.5l1.5 1.5H4zM9 19.5h4" /> },
   check: { viewBox: 16, draw: () => <Path d="M3.5 8.5l3 3 6-7" /> },
   chevron: { viewBox: 22, draw: () => <Path d="M8 4l7 7-7 7" /> },
+  clock: {
+    viewBox: 22,
+    draw: () => (
+      <>
+        <Circle cx={11} cy={11} r={8} />
+        <Path d="M11 6.5V11l3 2" />
+      </>
+    ),
+  },
   close: { viewBox: 20, draw: () => <Path d="M5 5l10 10M15 5L5 15" /> },
+  copy: {
+    viewBox: 22,
+    draw: () => (
+      <>
+        <Rect x={7.5} y={7.5} width={11} height={11} rx={2.5} />
+        <Path d="M14.5 4.5h-8a2 2 0 0 0-2 2v8" />
+      </>
+    ),
+  },
   cross: { viewBox: 16, draw: () => <Path d="M4 4l8 8M12 4l-8 8" /> },
+  /** Price went down. */
+  down: { viewBox: 16, draw: () => <Path d="M8 3v9.5M3.5 8L8 12.5 12.5 8" /> },
+  external: {
+    viewBox: 16,
+    draw: () => (
+      <Path d="M6.5 3.5H4.5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V9.5M9.5 3.5h3v3M12.5 3.5L7.5 8.5" />
+    ),
+  },
   info: {
     viewBox: 22,
     draw: () => (
@@ -31,6 +57,12 @@ const glyphs = {
         <Rect x={4.5} y={9.5} width={13} height={9} rx={2.5} />
         <Path d="M7.5 9.5V7a3.5 3.5 0 0 1 7 0v2.5" />
       </>
+    ),
+  },
+  offline: {
+    viewBox: 22,
+    draw: () => (
+      <Path d="M3 8.6a12 12 0 0 1 16 0M5.8 11.8a8 8 0 0 1 10.4 0M8.6 15a4 4 0 0 1 4.8 0M11 18.2v.3M4 4l14 14" />
     ),
   },
   paste: {
@@ -58,6 +90,16 @@ const glyphs = {
       </>
     ),
   },
+  server: {
+    viewBox: 22,
+    draw: () => (
+      <>
+        <Rect x={3.5} y={4} width={15} height={6} rx={2} />
+        <Rect x={3.5} y={12} width={15} height={6} rx={2} />
+        <Path d="M7 7h.01M7 15h.01" />
+      </>
+    ),
+  },
   share: {
     viewBox: 26,
     draw: () => (
@@ -69,6 +111,8 @@ const glyphs = {
       </>
     ),
   },
+  /** Price went up. */
+  up: { viewBox: 16, draw: () => <Path d="M8 13V3.5M3.5 8L8 3.5 12.5 8" /> },
   wallet: {
     viewBox: 22,
     draw: () => (

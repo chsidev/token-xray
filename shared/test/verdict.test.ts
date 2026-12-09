@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluate, type Check, type CheckId, type XrayReport } from '../src';
+import { CHECK_TITLES, evaluate, type Check, type CheckId, type XrayReport } from '../src';
 
 const NOW = new Date('2026-12-09T12:00:00Z');
 const H = 3600_000;
@@ -80,6 +80,9 @@ describe('evaluate: overall', () => {
       ['trust', 'GeckoTerminal trust score'],
       ['community', 'Community reports'],
     ]);
+  });
+  it('CHECK_TITLES lists the same checks in the same order, before any data', () => {
+    expect(CHECK_TITLES).toEqual(evaluate(baseReport(), NOW).checks.map(({ id, title }) => ({ id, title })));
   });
   it('sources', () => {
     const src = Object.fromEntries(evaluate(baseReport(), NOW).checks.map((c) => [c.id, c.source]));
