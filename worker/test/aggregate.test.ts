@@ -1,0 +1,364 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { evaluate } from '@xray/shared';
+import { buildReport, buildSnapshots, num } from '../src/aggregate';
+import { fetchPrices, UpstreamError, type Env } from '../src/cg';
+
+const BONK = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
+const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const POOL = '5zpyutJu9ee6jFymDGoK7F6S5Kczqtc9FomP3ueKuyA9';
+const NOW = new Date('2026-12-09T12:00:00Z');
+
+const fx = (name: string): unknown =>
+  JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', `${name}.json`), 'utf8'));
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const notFound = () => json({ status: { error_code: 404, error_message: 'not found' } }, 404);
+
+type Route = 'info' | 'pools' | 'pool' | 'resolve' | 'token' | 'price';
+type Call = { url: URL; headers: Headers };
+type Overrides = Partial<Record<Route, (id: string, url: URL) => Response>>;
+
+/** Serves the recorded fixtures; `overrides` replace a route. Records every call. */
+function stubFetch(overrides: Overrides = {}) {
+  const calls: Call[] = [];
+  const defaults: Record<Route, (id: string, url: URL) => Response> = {
+    info: (id) => (id === BONK ? json(fx('bonk-info')) : id === USDC ? json(fx('usdc-info')) : notFound()),
+    pools: (id) => (id === BONK ? json(fx('bonk-pools')) : id === USDC ? json(fx('usdc-pools')) : notFound()),
+    pool: () => json(fx('bonk-pool')),
+    resolve: (id) => (id === POOL ? json(fx('bonk-pool-resolve')) : notFound()),
+    token: (id) => (id === BONK ? json(fx('bonk-token')) : id === USDC ? json(fx('usdc-token')) : notFound()),
+    price: () => json(fx('simple-price')),
+  };
+  const handler = async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+    calls.push({ url, headers: new Headers(init?.headers) });
+    const path = url.pathname.replace(/^\/api\/v[23]\/onchain/, '').replace(/^\/api\/v2/, '');
+    let route: Route;
+    let id = '';
+    let m: RegExpMatchArray | null;
+    if (path.startsWith('/simple/networks/solana/token_price/')) route = 'price';
+    else if ((m = path.match(/^\/networks\/solana\/pools\/([^/]+)$/))) {
+      id = m[1]!;
+      route = url.searchParams.get('include') === 'base_token' ? 'resolve' : 'pool';
+    } else if ((m = path.match(/^\/networks\/solana\/tokens\/([^/]+)\/(info|pools)$/))) {
+      id = m[1]!;
+      route = m[2] as Route;
+    } else if ((m = path.match(/^\/networks\/solana\/tokens\/([^/]+)$/))) {
+      id = m[1]!;
+      route = 'token';
+    } else throw new Error(`unrouted ${url.href}`);
+    return (overrides[route] ?? defaults[route])(id, url);
+  };
+  vi.stubGlobal('fetch', vi.fn(handler));
+  return calls;
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('num', () => {
+  it('accepts finite numbers and numeric strings only', () => {
+    expect(num('71.234')).toBe(71.234);
+    expect(num(5)).toBe(5);
+    expect(num(0)).toBe(0);
+    expect(num('0.0')).toBe(0);
+    expect(num(NaN)).toBeNull();
+    expect(num(Infinity)).toBeNull();
+    expect(num('')).toBeNull();
+    expect(num('  ')).toBeNull();
+    expect(num('abc')).toBeNull();
+    expect(num(null)).toBeNull();
+    expect(num(undefined)).toBeNull();
+    expect(num({})).toBeNull();
+  });
+});
+
+describe('buildReport', () => {
+  it('builds a full report for a token address', async () => {
+    stubFetch();
+    const r = await buildReport({}, BONK, NOW);
+    expect(r).not.toBeNull();
+    expect(r!.resolvedFrom).toBe('token');
+    expect(r!.address).toBe(BONK);
+    expect(r!.fetchedAt).toBe(NOW.toISOString());
+    expect(r!.partial).toEqual([]);
+    expect(r!.token).toMatchObject({ name: 'Bonk', symbol: 'Bonk', coingeckoCoinId: 'bonk' });
+    expect(r!.token.priceUsd).toBeGreaterThan(0);
+    expect(r!.token.change24hPct).toBeCloseTo(-2.78, 1);
+    expect(r!.security).toMatchObject({
+      mintAuthority: 'no',
+      freezeAuthority: 'no',
+      isHoneypot: 'unknown',
+      gtVerified: true,
+      developerHoldingPct: 0,
+      top10Pct: 40.9651,
+      holdersCount: 1015320,
+    });
+    expect(r!.security.gtScore).toBeCloseTo(56.65, 1);
+    expect(r!.liquidity.totalReserveUsd).toBeCloseTo(399667.4705, 3);
+    expect(r!.liquidity.poolCount).toBe(3);
+    expect(r!.liquidity.oldestPoolCreatedAt).toMatch(/^20\d\d-/);
+    expect(r!.liquidity.topPool).toMatchObject({ address: '31p1hptjhFo6ZD8oBqkfutNXQKGGPyi7YcEAfsyKW777', dex: 'Meteora', reserveUsd: 184672.9847, lockedLiquidityPct: 0 });
+    expect(r!.liquidity.topPool!.h1).toEqual({ buys: 7, sells: 24 });
+    expect(r!.liquidity.topPool!.h24).toEqual({ buys: 529, sells: 658 });
+    expect(r!.community.susReports).toBe(0);
+  });
+
+  it('keeps the raw authority strings and a null community count when absent', async () => {
+    stubFetch();
+    const r = await buildReport({}, USDC, NOW);
+    expect(r!.security.mintAuthority).toBe('yes');
+    expect(r!.security.freezeAuthority).toBe('yes');
+    expect(r!.security.developerHoldingPct).toBeNull();
+    expect(r!.community.susReports).toBeNull();
+  });
+
+  it('takes the top pool by reserve and the oldest age from major pools only', async () => {
+    const pool = (addr: string, reserve: string | null, created: string) => ({
+      id: `solana_${addr}`,
+      type: 'pool',
+      attributes: {
+        address: addr,
+        reserve_in_usd: reserve,
+        pool_created_at: created,
+        transactions: { h1: { buys: 1, sells: 2 }, h24: { buys: 3, sells: 4 } },
+      },
+      relationships: { dex: { data: { id: 'orca', type: 'dex' } } },
+    });
+    stubFetch({
+      pools: () =>
+        json({
+          data: [
+            pool('small', '50000', '2026-06-01T00:00:00Z'),
+            pool('dust', '10', '2020-01-01T00:00:00Z'),
+            pool('big', '900000', '2026-03-01T00:00:00Z'),
+            pool('none', null, '2019-01-01T00:00:00Z'),
+          ],
+          included: [{ id: 'orca', type: 'dex', attributes: { name: 'Orca' } }],
+        }),
+      pool: () => json({ data: { attributes: {} } }),
+    });
+    const r = await buildReport({}, BONK, NOW);
+    expect(r!.liquidity.topPool!.address).toBe('big');
+    expect(r!.liquidity.totalReserveUsd).toBe(950010);
+    expect(r!.liquidity.oldestPoolCreatedAt).toBe('2026-03-01T00:00:00Z');
+    expect(r!.liquidity.poolCount).toBe(4);
+    expect(r!.liquidity.topPool!.lockedLiquidityPct).toBeNull();
+  });
+
+  it('resolves a pool address to its base token mint', async () => {
+    const calls = stubFetch();
+    const r = await buildReport({}, POOL, NOW);
+    expect(r!.resolvedFrom).toBe('pool');
+    expect(r!.address).toBe(BONK);
+    expect(r!.liquidity.poolCount).toBe(3);
+    expect(calls.length).toBeLessThanOrEqual(8);
+  });
+
+  it('returns null when the address is neither a token nor a pool', async () => {
+    stubFetch();
+    expect(await buildReport({}, 'So11111111111111111111111111111111111111112', NOW)).toBeNull();
+  });
+
+  it('throws UpstreamError when info fails and the pool fallback fails too', async () => {
+    stubFetch({ info: () => json({}, 500) });
+    await expect(buildReport({}, 'Nope1111111111111111111111111111111111111111', NOW)).rejects.toBeInstanceOf(
+      UpstreamError,
+    );
+  });
+
+  it('falls back to a pool when info fails non-404 and the address is a pool', async () => {
+    stubFetch({ info: (id) => (id === POOL ? json({}, 500) : json(fx('bonk-info'))) });
+    const r = await buildReport({}, POOL, NOW);
+    expect(r!.resolvedFrom).toBe('pool');
+    expect(r!.address).toBe(BONK);
+  });
+
+  it('marks pools as partial and nulls the liquidity fields when the pools call fails', async () => {
+    stubFetch({ pools: () => json({}, 500) });
+    const r = await buildReport({}, BONK, NOW);
+    expect(r!.partial).toEqual(['pools']);
+    expect(r!.liquidity.totalReserveUsd).toBeNull();
+    expect(r!.liquidity.topPool).toBeNull();
+    expect(r!.security.mintAuthority).toBe('no');
+  });
+
+  it('marks price partial and fills the name from the token call when info lacks it', async () => {
+    stubFetch({ info: () => json({ data: { attributes: {} } }), price: () => json({}, 500) });
+    const r = await buildReport({}, BONK, NOW);
+    expect(r!.partial).toEqual(['price']);
+    expect(r!.security.mintAuthority).toBeNull();
+    expect(r!.token).toMatchObject({ name: 'Bonk', symbol: 'Bonk', priceUsd: null, change24hPct: null });
+  });
+
+  it('marks the pool section partial when the top-pool detail fails', async () => {
+    stubFetch({ pool: () => json({}, 500) });
+    const r = await buildReport({}, BONK, NOW);
+    expect(r!.partial).toEqual(['pool']);
+    expect(r!.liquidity.topPool!.lockedLiquidityPct).toBeNull();
+    expect(r!.liquidity.topPool!.h1).not.toBeNull();
+  });
+
+  it('reports a token with no pools', async () => {
+    stubFetch({ pools: () => json({ data: [] }) });
+    const r = await buildReport({}, BONK, NOW);
+    expect(r!.partial).toEqual([]);
+    expect(r!.liquidity).toEqual({
+      totalReserveUsd: null,
+      oldestPoolCreatedAt: null,
+      poolCount: 0,
+      topPool: null,
+    });
+  });
+
+  it('uses at most 4 upstream calls for a normal token', async () => {
+    const calls = stubFetch();
+    await buildReport({}, BONK, NOW);
+    expect(calls).toHaveLength(4);
+  });
+});
+
+describe('source switch', () => {
+  it('uses the keyless host and no key header without CG_API_KEY', async () => {
+    const calls = stubFetch();
+    await buildReport({}, BONK, NOW);
+    for (const c of calls) {
+      expect(c.url.host).toBe('api.geckoterminal.com');
+      expect(c.headers.get('x-cg-pro-api-key')).toBeNull();
+      expect(c.headers.get('accept')).toBe('application/json');
+    }
+  });
+
+  it('uses the Pro host and header with CG_API_KEY, never putting the key in the URL', async () => {
+    const calls = stubFetch();
+    await buildReport({ CG_API_KEY: 'secret-key' }, BONK, NOW);
+    for (const c of calls) {
+      expect(c.url.host).toBe('pro-api.coingecko.com');
+      expect(c.url.pathname.startsWith('/api/v3/onchain/')).toBe(true);
+      expect(c.headers.get('x-cg-pro-api-key')).toBe('secret-key');
+      expect(c.url.href).not.toContain('secret-key');
+    }
+  });
+
+  it('retries on keyless after a Pro 401, once, and sticks to keyless for that report', async () => {
+    const calls = stubFetch();
+    const real = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+        if (u.host === 'pro-api.coingecko.com') {
+          calls.push({ url: u, headers: new Headers(init?.headers) });
+          return json({ status: { error_code: 401 } }, 401);
+        }
+        return real(input, init);
+      }),
+    );
+    const r = await buildReport({ CG_API_KEY: 'k' }, BONK, NOW);
+    expect(r!.security.mintAuthority).toBe('no');
+    expect(r!.partial).toEqual([]);
+    const proCalls = calls.filter((c) => c.url.host === 'pro-api.coingecko.com');
+    expect(proCalls.length).toBeGreaterThanOrEqual(1);
+    expect(proCalls.length).toBeLessThanOrEqual(3); // first parallel wave only
+    const keyless = calls.filter((c) => c.url.host === 'api.geckoterminal.com');
+    expect(keyless.length).toBeGreaterThanOrEqual(4);
+    // The last (dependent) call must not have gone back to Pro.
+    expect(calls[calls.length - 1]!.url.host).toBe('api.geckoterminal.com');
+  });
+
+  it('also falls back on error code 10005', async () => {
+    const calls = stubFetch();
+    const real = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+        const u = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+        if (u.host === 'pro-api.coingecko.com') return json({ error: { status: 10005 }, status: { error_code: 10005 } }, 403);
+        return real(input, init);
+      }),
+    );
+    const r = await buildReport({ CG_API_KEY: 'k' }, BONK, NOW);
+    expect(r!.partial).toEqual([]);
+    expect(calls.some((c) => c.url.host === 'api.geckoterminal.com')).toBe(true);
+  });
+});
+
+describe('fetchPrices', () => {
+  it('chunks to 30 addresses per call and returns null for missing ones', async () => {
+    const calls = stubFetch({
+      price: (_id, url) => {
+        const addrs = url.pathname.split('/').pop()!.split(',');
+        return json({
+          data: { attributes: { token_prices: Object.fromEntries(addrs.filter((a) => a !== 'missing').map((a) => [a, '1.5'])) } },
+        });
+      },
+    });
+    const addrs = Array.from({ length: 65 }, (_, i) => `addr${i}`);
+    addrs[3] = 'missing';
+    const out = await fetchPrices({}, addrs);
+    expect(calls).toHaveLength(3);
+    expect(Object.keys(out)).toHaveLength(65);
+    expect(out['addr0']).toBe(1.5);
+    expect(out['missing']).toBeNull();
+  });
+
+  it('returns an empty record without calling upstream for no addresses', async () => {
+    const calls = stubFetch();
+    expect(await fetchPrices({}, [])).toEqual({});
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe('buildSnapshots', () => {
+  it('makes one batch price call and computes reds via evaluate', async () => {
+    const calls = stubFetch();
+    const env: Env = {};
+    const snaps = await buildSnapshots(env, [BONK, USDC], NOW);
+    expect(calls.filter((c) => c.url.pathname.endsWith(`/token_price/${BONK},${USDC}`))).toHaveLength(1);
+    const priceCall = calls.find((c) => c.url.pathname.endsWith(`/token_price/${BONK},${USDC}`))!;
+    expect(priceCall.url.searchParams.get('include_total_reserve_in_usd')).toBe('true');
+    expect(snaps.map((s) => s.address)).toEqual([BONK, USDC]);
+    const bonk = snaps[0]!;
+    expect(bonk.symbol).toBe('Bonk');
+    expect(bonk.priceUsd).toBeGreaterThan(0);
+    expect(bonk.totalReserveUsd).toBeGreaterThan(1_000_000);
+    expect(bonk.at).toBe(NOW.toISOString());
+    const expected = evaluate((await buildReport(env, BONK, NOW))!, NOW).reds;
+    expect(bonk.reds).toBe(expected);
+  });
+
+  it('omits tokens whose report is null or throws, and uses the injected getter', async () => {
+    stubFetch();
+    const real = await buildReport({}, BONK, NOW);
+    const getReport = vi.fn(async (_e: Env, a: string) => {
+      if (a === USDC) return null;
+      if (a === 'boom') throw new Error('x');
+      return real;
+    });
+    const snaps = await buildSnapshots({}, [BONK, USDC, 'boom'], NOW, getReport);
+    expect(snaps.map((s) => s.address)).toEqual([BONK]);
+    expect(getReport).toHaveBeenCalledTimes(3);
+  });
+
+  it('throws UpstreamError when the batch price call fails', async () => {
+    stubFetch({ price: () => json({}, 500) });
+    await expect(buildSnapshots({}, [BONK], NOW)).rejects.toBeInstanceOf(UpstreamError);
+  });
+
+  it('runs at most 3 reports at a time', async () => {
+    stubFetch();
+    const real = await buildReport({}, BONK, NOW);
+    let active = 0;
+    let peak = 0;
+    const getReport = async () => {
+      active++;
+      peak = Math.max(peak, active);
+      await new Promise((r) => setTimeout(r, 5));
+      active--;
+      return real;
+    };
+    await buildSnapshots({}, ['a', 'b', 'c', 'd', 'e', 'f', 'g'], NOW, getReport);
+    expect(peak).toBe(3);
+  });
+});
