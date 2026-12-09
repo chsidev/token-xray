@@ -3,6 +3,7 @@ import { View } from 'react-native'
 import type { Summary } from '@/features/wallet/wallet-copy'
 import { Button } from '@/theme/components/Button'
 import { Card } from '@/theme/components/Card'
+import { CountUpNumeral } from '@/theme/components/CountUpNumeral'
 import { Icon } from '@/theme/components/Icon'
 import { Text } from '@/theme/components/Text'
 import { cx } from '@/theme/cx'
@@ -35,9 +36,7 @@ export function HoldingsSummary({ onRetry, retrying, summary }: HoldingsSummaryP
       >
         {summary.count !== null && summary.words !== null ? (
           <View className="flex-row items-end gap-3">
-            <Text tone="red" variant="numeral">
-              {summary.count}
-            </Text>
+            <CountUpNumeral tone="red" value={summary.count} />
             <Text className="flex-1 pb-2" variant="heading">
               {summary.words}
             </Text>

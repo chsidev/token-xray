@@ -11,6 +11,7 @@ import { ActionRow } from '@/theme/components/ActionRow'
 import { BrandMark } from '@/theme/components/BrandMark'
 import { Button } from '@/theme/components/Button'
 import { Card } from '@/theme/components/Card'
+import { KeyboardRoom } from '@/theme/components/KeyboardRoom'
 import { Screen } from '@/theme/components/Screen'
 import { Text } from '@/theme/components/Text'
 import { TextField } from '@/theme/components/TextField'
@@ -44,69 +45,72 @@ export function HomeScreen() {
   }
 
   return (
-    <Screen contentClassName="gap-6">
-      <View className="flex-row items-center gap-3 pt-2">
-        <View accessibilityRole="header" accessible className="flex-1 flex-row items-center gap-2.5">
-          <BrandMark size={28} />
-          <Text numberOfLines={1} variant="heading">
-            Token X-ray
-          </Text>
-        </View>
-        <WalletChip />
-      </View>
-
-      <View className="gap-3">
-        <Text tone="accent" variant="overline">
-          Solana token check
-        </Text>
-        <Text variant="display">Spot the red flags in any Solana token.</Text>
-        <Text>Paste an address or scan a QR code. Answers in plain words, from public on-chain data.</Text>
-      </View>
-
-      <Card padding="lg">
-        <TextField
-          error={error}
-          hint={hint}
-          label="Token address or link"
-          mono
-          multiline
-          onChangeText={(text) => {
-            setInput(text)
-            setError(null)
-            setChoices(null)
-          }}
-          onSubmitEditing={check}
-          placeholder="Paste a Solana address"
-          returnKeyType="go"
-          submitBehavior="blurAndSubmit"
-          value={input}
-        />
-        {choices ? (
-          <View accessibilityLiveRegion="polite" className="gap-2">
-            <Text tone="ink" variant="label">
-              Pick the one to X-ray
+    <KeyboardRoom>
+      <Screen contentClassName="gap-6">
+        {/* With large system text the wallet chip drops under the name instead of covering it. */}
+        <View className="flex-row flex-wrap items-center justify-between gap-3 pt-2">
+          <View accessibilityRole="header" accessible className="grow flex-row items-center gap-2.5">
+            <BrandMark size={28} />
+            <Text numberOfLines={1} variant="heading">
+              Token X-ray
             </Text>
-            {choices.map((candidate) => (
-              <CandidateRow candidate={candidate} key={candidate.address} onPress={() => open(candidate.address)} />
-            ))}
           </View>
-        ) : (
-          // While the choices are up, each row is the way forward; editing the text brings the button back.
-          <Button disabled={!hasInput} icon="xray" onPress={check}>
-            X-ray this token
-          </Button>
-        )}
-      </Card>
+          <WalletChip />
+        </View>
 
-      <ActionRow
-        accessibilityHint="Opens the QR code scanner."
-        icon="scan"
-        onPress={() => router.push('/scan')}
-        subtitle="Point your camera at a token's code"
-        title="Scan a QR code"
-      />
+        <View className="gap-3">
+          <Text tone="accent" variant="overline">
+            Solana token check
+          </Text>
+          <Text variant="display">Spot the red flags in any Solana token.</Text>
+          <Text>Paste an address or scan a QR code. Answers in plain words, from public on-chain data.</Text>
+        </View>
 
-      <RecentChecks onOpen={open} />
-    </Screen>
+        <Card padding="lg">
+          <TextField
+            error={error}
+            hint={hint}
+            label="Token address or link"
+            mono
+            multiline
+            onChangeText={(text) => {
+              setInput(text)
+              setError(null)
+              setChoices(null)
+            }}
+            onSubmitEditing={check}
+            placeholder="Paste a Solana address"
+            returnKeyType="go"
+            submitBehavior="blurAndSubmit"
+            value={input}
+          />
+          {choices ? (
+            <View accessibilityLiveRegion="polite" className="gap-2">
+              <Text tone="ink" variant="label">
+                Pick the one to X-ray
+              </Text>
+              {choices.map((candidate) => (
+                <CandidateRow candidate={candidate} key={candidate.address} onPress={() => open(candidate.address)} />
+              ))}
+            </View>
+          ) : (
+            // While the choices are up, each row is the way forward; editing the text brings the button back.
+            <Button disabled={!hasInput} icon="xray" onPress={check}>
+              X-ray this token
+            </Button>
+          )}
+        </Card>
+
+        <ActionRow
+          accessibilityHint="Opens the QR code scanner."
+          icon="scan"
+          onPress={() => router.push('/scan')}
+          subtitle="Point your camera at a token's code"
+          title="Scan a QR code"
+        />
+
+        <RecentChecks onOpen={open} />
+      </Screen>
+    </KeyboardRoom>
   )
 }

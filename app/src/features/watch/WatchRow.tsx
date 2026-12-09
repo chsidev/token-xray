@@ -45,20 +45,19 @@ export function WatchRow({ divider, entry, now, onOpen, onRemove }: WatchRowProp
               {label}
             </Text>
             <View className="flex-1" />
-            {flags ? <StatusChip label={flags} status="red" /> : null}
+            {flags ? <StatusChip label={flags} silent status="red" /> : null}
           </View>
-          <View className="flex-row items-center gap-1.5">
+          {/* Wraps rather than cutting words off when the system text size is large. */}
+          <View className="flex-row flex-wrap items-center gap-1.5">
             <Text className="shrink" numberOfLines={1} variant="caption">
               {name}
             </Text>
             <Text variant="caption">·</Text>
-            <Text numberOfLines={1} tone="muted" variant="caption">
+            <Text tone="muted" variant="caption">
               {liquidity}
             </Text>
           </View>
-          <Text numberOfLines={1} variant="caption">
-            {checked}
-          </Text>
+          <Text variant="caption">{checked}</Text>
         </View>
       </Pressable>
       <IconButton

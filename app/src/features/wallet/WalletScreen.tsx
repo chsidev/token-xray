@@ -1,6 +1,6 @@
 import { useFocusEffect } from 'expo-router'
-import { useCallback, useState, type ReactNode } from 'react'
-import { BackHandler, KeyboardAvoidingView, View } from 'react-native'
+import { useCallback, useState } from 'react'
+import { BackHandler, View } from 'react-native'
 
 import { CheckAddressCard } from '@/features/wallet/ui/CheckAddressCard'
 import { HoldingsView } from '@/features/wallet/ui/HoldingsView'
@@ -8,6 +8,7 @@ import { ViewingHeader } from '@/features/wallet/ui/ViewingHeader'
 import { WalletAccountCard } from '@/features/wallet/ui/WalletAccountCard'
 import { WalletSignInCard } from '@/features/wallet/ui/WalletSignInCard'
 import { useAuth } from '@/features/wallet/use-auth'
+import { KeyboardRoom } from '@/theme/components/KeyboardRoom'
 import { Screen } from '@/theme/components/Screen'
 import { Text } from '@/theme/components/Text'
 
@@ -74,17 +75,5 @@ export function WalletScreen() {
         )}
       </Screen>
     </KeyboardRoom>
-  )
-}
-
-/**
- * The address field sits at the bottom of the screen. Edge to edge, Android no longer resizes the window for the
- * keyboard, so this shrinks the screen above it instead, and the scroll view brings the focused field into view.
- */
-function KeyboardRoom({ children }: { children: ReactNode }) {
-  return (
-    <KeyboardAvoidingView behavior="padding" className="flex-1 bg-ground">
-      {children}
-    </KeyboardAvoidingView>
   )
 }

@@ -1,6 +1,7 @@
 import { useFocusEffect } from 'expo-router'
 import { useCallback, useState } from 'react'
 import { View } from 'react-native'
+import Animated from 'react-native-reanimated'
 
 import { recent, useRecentChecks } from '@/features/input/recent'
 import { RecentRow } from '@/features/input/RecentRow'
@@ -8,6 +9,7 @@ import { GeckoTerminalCredit } from '@/features/xray/GeckoTerminalCredit'
 import { Button } from '@/theme/components/Button'
 import { Sheet } from '@/theme/components/Sheet'
 import { Text } from '@/theme/components/Text'
+import { listEntering } from '@/theme/entering'
 
 /** The tokens checked on this phone, newest first, with the GeckoTerminal credit. Shows nothing until there is one. */
 export function RecentChecks({ onOpen }: { onOpen: (address: string) => void }) {
@@ -38,13 +40,9 @@ export function RecentChecks({ onOpen }: { onOpen: (address: string) => void }) 
           </View>
           <View className="overflow-hidden rounded-xl border border-line bg-surface">
             {entries.map((entry, index) => (
-              <RecentRow
-                divider={index > 0}
-                entry={entry}
-                key={entry.address}
-                now={now}
-                onPress={() => onOpen(entry.address)}
-              />
+              <Animated.View entering={listEntering(index)} key={entry.address}>
+                <RecentRow divider={index > 0} entry={entry} now={now} onPress={() => onOpen(entry.address)} />
+              </Animated.View>
             ))}
           </View>
           {/* The rows show GeckoTerminal data (names, symbols, verdict counts), so they carry its credit. */}

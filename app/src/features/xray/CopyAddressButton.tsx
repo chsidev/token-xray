@@ -36,7 +36,7 @@ export function CopyAddressButton({ address }: { address: string }) {
     <View className="flex-row items-center gap-3">
       <Pressable
         accessibilityHint="Copies the full token address."
-        accessibilityLabel="Copy address"
+        accessibilityLabel={`Copy address ${ellipsify(address)}`}
         accessibilityRole="button"
         className="h-11 flex-row items-center gap-2 rounded-full border border-line-3 bg-surface pl-3.5 pr-3 active:bg-surface-2"
         onPress={copy}
@@ -51,8 +51,9 @@ export function CopyAddressButton({ address }: { address: string }) {
           strokeWidth={copied ? 2.6 : 2}
         />
       </Pressable>
+      {/* Not a live region: the announcement above already says it, once. */}
       {copied ? (
-        <Text accessibilityLiveRegion="polite" tone="green" variant="caption">
+        <Text tone="green" variant="caption">
           Address copied
         </Text>
       ) : null}

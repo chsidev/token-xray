@@ -41,18 +41,18 @@ export function RecentRow({ divider, entry, now, onPress }: RecentRowProps) {
             {symbol}
           </Text>
           <View className="flex-1" />
-          <StatusChip label={summary} status={entry.tone} />
+          <StatusChip label={summary} silent status={entry.tone} />
         </View>
-        <View className="flex-row items-center gap-1.5">
+        {/* Wraps rather than squeezing the name away when the system text size is large. */}
+        <View className="flex-row flex-wrap items-center gap-1.5">
           <Text className="shrink" numberOfLines={1} variant="caption">
             {name}
           </Text>
           <Text variant="caption">·</Text>
-          <Text numberOfLines={1} tone="faint" variant="mono">
+          <Text tone="faint" variant="mono">
             {short}
           </Text>
-          <View className="flex-1" />
-          <Text numberOfLines={1} variant="caption">
+          <Text className="ml-auto" variant="caption">
             {ago}
           </Text>
         </View>

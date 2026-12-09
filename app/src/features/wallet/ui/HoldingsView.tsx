@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router'
 import { useState, type ReactNode } from 'react'
 import { ActivityIndicator, View } from 'react-native'
+import Animated from 'react-native-reanimated'
 
 import { useHoldings, useHoldingsXray } from '@/features/wallet/data-access/use-wallet-holdings'
 import { HoldingsError } from '@/features/wallet/holdings'
@@ -20,6 +21,7 @@ import { Button } from '@/theme/components/Button'
 import { Card } from '@/theme/components/Card'
 import { EmptyState } from '@/theme/components/EmptyState'
 import { Text } from '@/theme/components/Text'
+import { listEntering } from '@/theme/entering'
 import { colors } from '@/theme/tokens'
 
 /** Tokens outside the top few, shown this many at a time: a dust-heavy wallet can hold hundreds. */
@@ -166,7 +168,9 @@ function Rows({ Row, onOpen, rows }: { Row: RowComponent; onOpen: (mint: string)
   return (
     <View className="overflow-hidden rounded-xl border border-line bg-surface">
       {rows.map((row, index) => (
-        <Row divider={index > 0} key={row.mint} onPress={() => onOpen(row.mint)} row={row} />
+        <Animated.View entering={listEntering(index)} key={row.mint}>
+          <Row divider={index > 0} onPress={() => onOpen(row.mint)} row={row} />
+        </Animated.View>
       ))}
     </View>
   )

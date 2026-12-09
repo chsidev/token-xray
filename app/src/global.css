@@ -22,6 +22,8 @@
   --color-line-2: #26313f;
   --color-line-3: #2a3644;
   --color-line-chrome: #1f2833;
+  /* A text field's resting border: at least 3:1 against ground and surface, so the field can be found (WCAG 1.4.11). */
+  --color-line-field: #5e6a7b;
 
   /* Text. faint is for secondary text only. */
   --color-ink: #eef2f6;

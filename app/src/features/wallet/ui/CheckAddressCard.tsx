@@ -44,6 +44,8 @@ export function CheckAddressCard({ onCheck, primary }: CheckAddressCardProps) {
         error={error}
         label="Wallet address"
         mono
+        // Wraps, so the whole address (and the placeholder, at large text sizes) stays readable.
+        multiline
         onChangeText={(text) => {
           setInput(text)
           setError(null)

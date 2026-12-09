@@ -36,8 +36,8 @@ export function ReportView({ footerActions, report, verdict }: ReportViewProps) 
           <Text variant="caption">Tap a check to see the number behind it and where it came from.</Text>
         </View>
         <View className="gap-2">
-          {checks.map((check) => (
-            <CheckRow check={check} key={check.id} />
+          {checks.map((check, index) => (
+            <CheckRow check={check} index={index} key={check.id} />
           ))}
         </View>
       </View>

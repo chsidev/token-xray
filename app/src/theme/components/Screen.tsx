@@ -10,6 +10,8 @@ type Edge = 'top' | 'bottom'
 export type ScreenProps = PropsWithChildren<{
   /** Layout for the content column (gap, alignment). Horizontal padding is fixed at 20 px. */
   contentClassName?: string
+  /** Changing it starts the content again from the top (e.g. the next step of a flow); header and footer stay. */
+  contentKey?: string | number
   /** Safe-area edges this screen pads. Tab screens leave the bottom edge to the tab bar. */
   edges?: readonly Edge[]
   /** Pinned under the content, above the bottom inset: a screen's main action. */
@@ -20,7 +22,15 @@ export type ScreenProps = PropsWithChildren<{
   scroll?: boolean
 }>
 
-export function Screen({ children, contentClassName, edges = ['top'], footer, header, scroll = true }: ScreenProps) {
+export function Screen({
+  children,
+  contentClassName,
+  contentKey,
+  edges = ['top'],
+  footer,
+  header,
+  scroll = true,
+}: ScreenProps) {
   const insets = useSafeAreaInsets()
   const top = edges.includes('top') ? insets.top : 0
   const bottom = edges.includes('bottom') ? insets.bottom : 0
@@ -33,6 +43,7 @@ export function Screen({ children, contentClassName, edges = ['top'], footer, he
       {scroll ? (
         <ScrollView
           className="flex-1"
+          key={contentKey}
           contentContainerClassName={content}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: contentBottom }}
           keyboardShouldPersistTaps="handled"
@@ -41,7 +52,7 @@ export function Screen({ children, contentClassName, edges = ['top'], footer, he
           {children}
         </ScrollView>
       ) : (
-        <View className={cx('flex-1', content)} style={{ paddingBottom: contentBottom }}>
+        <View className={cx('flex-1', content)} key={contentKey} style={{ paddingBottom: contentBottom }}>
           {children}
         </View>
       )}

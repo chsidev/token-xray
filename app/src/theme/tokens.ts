@@ -15,6 +15,8 @@ export const colors = {
   line2: '#26313F',
   line3: '#2A3644',
   lineChrome: '#1F2833',
+  /** A text field's resting border: ≥ 3:1 on ground (3.5) and surface (3.2), WCAG 1.4.11. */
+  lineField: '#5E6A7B',
   ink: '#EEF2F6',
   ink2: '#C4CDD8',
   muted: '#A9B4C2',

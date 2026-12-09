@@ -6,22 +6,27 @@ import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated'
 import { Icon } from '@/theme/components/Icon'
 import { StatusChip } from '@/theme/components/StatusChip'
 import { Text } from '@/theme/components/Text'
+import { listEntering } from '@/theme/entering'
+import { spoken } from '@/theme/spoken'
 import { colors, motion, status as statusTokens } from '@/theme/tokens'
 
 /** Shared's "no value" mark, said in words where there is room for them. */
 const NO_VALUE = '—'
 
-/** One check: its status, the question and the plain answer. A tap opens the number behind it and its source. */
-export function CheckRow({ check }: { check: Check }) {
+/**
+ * One check: its status, the question and the plain answer. A tap opens the number behind it and its source.
+ * `index` is its place in the list, for the staggered entrance.
+ */
+export function CheckRow({ check, index }: { check: Check; index: number }) {
   const [open, setOpen] = useState(false)
   const value = check.value === NO_VALUE ? 'No data' : check.value
-  const summary = `${statusTokens[check.status].label}. ${check.title} ${check.sentence}`
+  const summary = spoken(statusTokens[check.status].label, check.title, check.sentence)
 
   return (
-    <Animated.View layout={LinearTransition.duration(motion.base)}>
+    <Animated.View entering={listEntering(index)} layout={LinearTransition.duration(motion.base)}>
       <Pressable
         accessibilityHint={open ? 'Hides the details.' : 'Shows the number and where it came from.'}
-        accessibilityLabel={open ? `${summary} Result: ${value}. Source: ${check.source}.` : summary}
+        accessibilityLabel={open ? spoken(summary, `Result: ${value}`, `Source: ${check.source}`) : summary}
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         className="gap-2 rounded-lg border border-line bg-surface p-4 active:bg-surface-2"
@@ -31,7 +36,7 @@ export function CheckRow({ check }: { check: Check }) {
           <Text className="flex-1" variant="headline">
             {check.title}
           </Text>
-          <StatusChip status={check.status} />
+          <StatusChip silent status={check.status} />
         </View>
         <View className="flex-row items-end gap-3">
           <Text className="flex-1" variant="callout">

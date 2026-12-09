@@ -19,7 +19,8 @@ export type TextFieldProps = Omit<TextInputProps, 'className' | 'style'> & {
 
 export function TextField({ error, hint, label, mono = false, onBlur, onFocus, trailing, ...input }: TextFieldProps) {
   const [isFocused, setIsFocused] = useState(false)
-  const border = error ? 'border-yellow-line' : isFocused ? 'border-accent' : 'border-line-3'
+  // The border is what shows where the field is, so every state keeps at least 3:1 against ground and surface.
+  const border = error ? 'border-yellow' : isFocused ? 'border-accent' : 'border-line-field'
 
   return (
     <View className="gap-2">

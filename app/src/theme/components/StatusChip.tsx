@@ -19,22 +19,26 @@ export type StatusChipProps = {
   className?: string
   /** Replaces the status word, e.g. "4 red flags". Keep it a word, not a number alone. */
   label?: string
+  /** Inside a row whose own label already says it: hidden from screen readers, so it isn't a second stop. */
+  silent?: boolean
   status: Status
 }
 
-export function StatusChip({ className, label, status }: StatusChipProps) {
+export function StatusChip({ className, label, silent = false, status }: StatusChipProps) {
   const look = looks[status]
   const text = label ?? statusTokens[status].label
 
   return (
     <View
-      accessibilityLabel={text}
-      accessible
+      accessibilityElementsHidden={silent}
+      accessibilityLabel={silent ? undefined : text}
+      accessible={!silent}
       className={cx(
         'flex-row items-center gap-1.5 self-start rounded-full border px-2.5 py-1',
         look.container,
         className,
       )}
+      importantForAccessibility={silent ? 'no-hide-descendants' : 'auto'}
     >
       <Icon color={statusTokens[status].fg} name={look.icon} size={12} strokeWidth={2.8} />
       <RNText className={cx('font-body-bold text-caption', look.label)} maxFontSizeMultiplier={1.6}>

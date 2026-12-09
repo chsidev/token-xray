@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router'
 import { useCallback, useState } from 'react'
 import { Linking, Pressable, View, type AccessibilityActionEvent } from 'react-native'
+import Animated from 'react-native-reanimated'
 
 import { askForAlertsOnce, useAlertPermission } from '@/features/watch/notify'
 import { MAX_WATCHED, tokenLabel, useWatchlist, watch, type WatchEntry } from '@/features/watch/store'
@@ -18,6 +19,7 @@ import { EmptyState } from '@/theme/components/EmptyState'
 import { Notice } from '@/theme/components/Notice'
 import { Screen } from '@/theme/components/Screen'
 import { Text } from '@/theme/components/Text'
+import { listEntering } from '@/theme/entering'
 import { showToast } from '@/theme/toast'
 
 const TOOL_ACTIONS = [
@@ -135,14 +137,15 @@ export function WatchlistScreen() {
           </Text>
           <View className="overflow-hidden rounded-xl border border-line bg-surface">
             {entries.map((entry, index) => (
-              <WatchRow
-                divider={index > 0}
-                entry={entry}
-                key={entry.address}
-                now={now}
-                onOpen={() => open(entry.address)}
-                onRemove={() => stopWatching(entry)}
-              />
+              <Animated.View entering={listEntering(index)} key={entry.address}>
+                <WatchRow
+                  divider={index > 0}
+                  entry={entry}
+                  now={now}
+                  onOpen={() => open(entry.address)}
+                  onRemove={() => stopWatching(entry)}
+                />
+              </Animated.View>
             ))}
           </View>
           {/* The rows show GeckoTerminal data (names, liquidity, red flags), so they carry its credit. */}

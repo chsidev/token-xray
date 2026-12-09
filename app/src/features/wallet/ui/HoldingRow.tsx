@@ -9,6 +9,7 @@ import { Icon } from '@/theme/components/Icon'
 import { StatusChip } from '@/theme/components/StatusChip'
 import { Text } from '@/theme/components/Text'
 import { cx } from '@/theme/cx'
+import { spoken } from '@/theme/spoken'
 import { colors, status } from '@/theme/tokens'
 
 export const COULD_NOT_CHECK = "We couldn't check this."
@@ -36,7 +37,7 @@ export function TopHoldingRow({ divider, onPress, row }: HoldingRowProps) {
   return (
     <Pressable
       accessibilityHint="Opens this token's X-ray."
-      accessibilityLabel={`${symbol}. ${verdict}. Worth ${value}, ${amount} held.`}
+      accessibilityLabel={spoken(symbol, verdict, `Worth ${value}, ${amount} held`)}
       accessibilityRole="button"
       className={cx(
         'min-h-18 flex-row items-center gap-3 px-4 py-3.5 active:bg-surface-2',
@@ -62,15 +63,16 @@ export function TopHoldingRow({ divider, onPress, row }: HoldingRowProps) {
           </Text>
           <View className="flex-1" />
           {flags ? (
-            <StatusChip label={flags} status="red" />
+            <StatusChip label={flags} silent status="red" />
           ) : checked ? (
             <PlainChip label="No red flags" />
           ) : (
-            <StatusChip status="unknown" />
+            <StatusChip silent status="unknown" />
           )}
         </View>
-        <View className="flex-row items-center gap-1.5">
-          <Text numberOfLines={1} tone="ink-2" variant="caption">
+        {/* Wraps rather than cutting words off when the system text size is large. */}
+        <View className="flex-row flex-wrap items-center gap-1.5">
+          <Text tone="ink-2" variant="caption">
             {value}
           </Text>
           <Text variant="caption">·</Text>
@@ -125,10 +127,14 @@ export function OtherHoldingRow({ divider, onPress, row }: HoldingRowProps) {
   )
 }
 
-/** A neutral tag: says something about a token without grading it. */
+/** A neutral tag: says something about a token without grading it. The row's own label already says it. */
 function PlainChip({ label }: { label: string }) {
   return (
-    <View accessible accessibilityLabel={label} className="rounded-full border border-line-3 bg-surface-2 px-2.5 py-1">
+    <View
+      accessibilityElementsHidden
+      className="rounded-full border border-line-3 bg-surface-2 px-2.5 py-1"
+      importantForAccessibility="no-hide-descendants"
+    >
       <RNText className="font-body-bold text-caption text-ink-2" maxFontSizeMultiplier={1.6}>
         {label}
       </RNText>

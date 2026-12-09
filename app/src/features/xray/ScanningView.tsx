@@ -10,7 +10,6 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated'
-import Svg, { Circle } from 'react-native-svg'
 
 import { ellipsify } from '@/features/wallet/util/ellipsify'
 import { SCAN_MIN_MS, ticksAt } from '@/features/xray/scan-progress'
@@ -158,17 +157,14 @@ function ScanRow({ state, title }: { state: RowState; title: string }) {
       <View className="size-5 items-center justify-center">
         {state === 'done' ? (
           <Icon color={status.green.fg} name="check" size={16} strokeWidth={2.4} />
+        ) : state === 'current' ? (
+          // Plain views, not SVG: these markers change with every tick, and a churning SVG circle is where the
+          // one react-native-svg crash on record happened (see the Task 10A report).
+          <View className="size-3.5 items-center justify-center rounded-full border-2 border-accent">
+            <View className="size-[5px] rounded-full bg-accent" />
+          </View>
         ) : (
-          <Svg height={16} viewBox="0 0 16 16" width={16}>
-            {state === 'current' ? (
-              <>
-                <Circle cx={8} cy={8} fill="none" r={6} stroke={colors.accent} strokeWidth={2} />
-                <Circle cx={8} cy={8} fill={colors.accent} r={2.5} />
-              </>
-            ) : (
-              <Circle cx={8} cy={8} fill="none" r={5.5} stroke={colors.line3} strokeWidth={2} />
-            )}
-          </Svg>
+          <View className="size-[13px] rounded-full border-2 border-line-3" />
         )}
       </View>
       <Text
