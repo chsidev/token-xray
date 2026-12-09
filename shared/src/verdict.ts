@@ -90,15 +90,18 @@ function age(r: XrayReport, now: Date): Draft {
   return { status, sentence, value };
 }
 
-const LISTED_HOLDERS = (value: string) => `The top 10 wallets hold ${value}. For a listed token these are often exchanges and treasuries.`;
+const LISTED_HOLDERS = (value: string) =>
+  `The top 10 wallets hold ${value}. For a token listed on CoinGecko these are often exchanges and treasuries.`;
 
 function holders(r: XrayReport): Draft {
   const pct = valid(r.security.top10Pct);
   if (pct === null) return unknown();
   const value = formatPct(pct);
   const raw = higherIsWorse(pct, THRESHOLDS.top10Pct);
-  // Top wallets of a listed token are usually exchanges and treasuries, so red is held at yellow.
-  if (raw === 'red' && isListed(r)) return { status: 'yellow', sentence: LISTED_HOLDERS(value), value };
+  // Top wallets of a listed token are usually exchanges and treasuries, so red is held at yellow, up to a ceiling.
+  if (raw === 'red' && isListed(r) && pct <= THRESHOLDS.holdersListedMaxPct) {
+    return { status: 'yellow', sentence: LISTED_HOLDERS(value), value };
+  }
   return { status: raw, sentence: `The top 10 wallets hold ${value} of the supply; some may be exchanges or pools, not people.`, value };
 }
 
@@ -118,33 +121,30 @@ function dev(r: XrayReport): Draft {
 /** Last hour, unless it is too quiet to read; then the last 24 hours. Summed over the token's own pools. */
 function pickWindow(r: XrayReport): { window: TxWindow | null; label: string } {
   const { h1, h24 } = r.liquidity.tx;
-  if (h1 !== null && h1.buys + h1.sells >= THRESHOLDS.minHourlyTrades) return { window: h1, label: 'the last hour' };
+  if (h1 !== null && h1.buyers + h1.sellers >= THRESHOLDS.minHourlyTrades) return { window: h1, label: 'the last hour' };
   return { window: h24, label: 'the last 24 hours' };
 }
 
+/** Graded on distinct wallets, not trades, so a swarm of tiny wash trades cannot tip the ratio. */
 function selling(r: XrayReport): Draft {
   const { window, label } = pickWindow(r);
-  const buys = valid(window?.buys ?? null);
-  const sells = valid(window?.sells ?? null);
-  if (buys === null || sells === null || buys + sells === 0) return unknown();
-  const ratio = sells / Math.max(buys, 1);
-  const status = higherIsWorse(ratio, THRESHOLDS.sellRatio);
-  const counts = `${sells} sells to ${buys} buys`;
-  // Arbitrage and rebalancing flow on listed tokens can look like dumping; hold red at yellow.
-  if (status === 'red' && isListed(r)) {
-    const value = `${ratio.toFixed(1)}× more sells`;
-    return { status: 'yellow', sentence: `In ${label} there were ${counts}. Listed tokens often see swings like this.`, value };
+  const buyers = valid(window?.buyers ?? null);
+  const sellers = valid(window?.sellers ?? null);
+  if (buyers === null || sellers === null || buyers + sellers === 0) return unknown();
+  const ratio = sellers / Math.max(buyers, 1);
+  const raw = higherIsWorse(ratio, THRESHOLDS.sellRatio);
+  const counts = `In ${label}, ${plural(sellers, 'wallet')} sold and ${buyers} bought`;
+  const value = `${plural(sellers, 'seller')} / ${plural(buyers, 'buyer')}`;
+  // Arbitrage and rebalancing flow on listed tokens can look like dumping; red is held at yellow, up to a ceiling.
+  if (raw === 'red' && isListed(r) && ratio <= THRESHOLDS.sellingListedRedRatio) {
+    return { status: 'yellow', sentence: `${counts}. Tokens listed on CoinGecko often see this.`, value };
   }
   const sentence = {
-    red: `In ${label} there were ${counts}, so people are dumping it.`,
-    yellow: `In ${label} there were ${counts}, so sales are outpacing purchases.`,
-    green:
-      ratio > 1
-        ? `In ${label} there were ${counts}, slightly more sells than buys.`
-        : `In ${label} there were ${counts}, so sales are not outpacing purchases.`,
-  }[status as 'red' | 'yellow' | 'green'];
-  const value = ratio > 1 ? `${ratio.toFixed(1)}× more sells` : `${sells} sells / ${buys} buys`;
-  return { status, sentence, value };
+    red: `${counts}, so people are dumping it.`,
+    yellow: `${counts}, so sales are outpacing purchases.`,
+    green: ratio > 1 ? `${counts}, slightly more sellers than buyers.` : `${counts}, so sales are not outpacing purchases.`,
+  }[raw as 'red' | 'yellow' | 'green'];
+  return { status: raw, sentence, value };
 }
 
 function locked(r: XrayReport): Draft {
@@ -182,11 +182,12 @@ function community(r: XrayReport): Draft {
   if (n === null) return unknown();
   const value = plural(n, 'report');
   if (n === 0) return { status: 'green', sentence: 'Nobody has reported this token as suspicious.', value };
-  const people = plural(n, 'person', 'people');
-  if (isListed(r)) {
-    return { status: 'green', sentence: `${people} reported its main pool. Reports are common on widely traded tokens.`, value };
+  const reported = `${plural(n, 'person', 'people')} reported one of its trading pools as suspicious on GeckoTerminal.`;
+  // Reports pile up on widely traded tokens, so a listed token stays green until the count gets large.
+  if (isListed(r) && n < THRESHOLDS.communityListedGreenBelow) {
+    return { status: 'green', sentence: `${reported} This is common for listed tokens.`, value };
   }
-  return { status: 'yellow', sentence: `${people} reported its main pool as suspicious on GeckoTerminal.`, value };
+  return { status: 'yellow', sentence: reported, value };
 }
 
 type Spec = {

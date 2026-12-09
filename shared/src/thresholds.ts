@@ -9,6 +9,10 @@ export const THRESHOLDS = {
   issuerMinGtScore: 80,
   /** The liquidity-lock check only matters for pools younger than this many days (or of unknown age). */
   lockRelevantDays: 30,
+  /** Listed-token caps only hold up to these bounds; beyond them the ordinary grading applies. */
+  sellingListedRedRatio: 10,
+  holdersListedMaxPct: 90,
+  communityListedGreenBelow: 25,
   alertDrop: { liquidity: 0.3, price: 0.3 },
   /** Below this many trades in the last hour, selling falls back to the 24h window. */
   minHourlyTrades: 20,

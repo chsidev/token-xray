@@ -49,6 +49,12 @@ async function request(path: string, init: RequestOptions = {}, signal?: AbortSi
   }
 }
 
+const isCount = (value: unknown): boolean => typeof value === 'number' && Number.isFinite(value)
+
+const isTxWindow = (value: unknown): boolean =>
+  value === null ||
+  (isObject(value) && isCount(value.buys) && isCount(value.sells) && isCount(value.buyers) && isCount(value.sellers))
+
 /** Just enough shape to render and evaluate without crashing; anything less is treated as a bad answer. */
 export function isXrayReport(value: unknown): value is XrayReport {
   return (
@@ -61,6 +67,9 @@ export function isXrayReport(value: unknown): value is XrayReport {
     typeof value.token.symbol === 'string' &&
     isObject(value.security) &&
     isObject(value.liquidity) &&
+    isObject(value.liquidity.tx) &&
+    isTxWindow(value.liquidity.tx.h1) &&
+    isTxWindow(value.liquidity.tx.h24) &&
     isObject(value.community)
   )
 }

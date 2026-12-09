@@ -101,9 +101,12 @@ describe('buildReport', () => {
     expect(r!.liquidity.poolCount).toBe(3);
     expect(r!.liquidity.oldestPoolCreatedAt).toMatch(/^20\d\d-/);
     expect(r!.liquidity.topPool).toMatchObject({ address: '31p1hptjhFo6ZD8oBqkfutNXQKGGPyi7YcEAfsyKW777', dex: 'Meteora', reserveUsd: 184672.9847, lockedLiquidityPct: 0 });
-    expect(r!.liquidity.topPool!.h1).toEqual({ buys: 7, sells: 24 });
-    expect(r!.liquidity.topPool!.h24).toEqual({ buys: 529, sells: 658 });
-    expect(r!.liquidity.tx).toEqual({ h1: { buys: 215, sells: 81 }, h24: { buys: 4892, sells: 4828 } });
+    expect(r!.liquidity.topPool!.h1).toEqual({ buys: 7, sells: 24, buyers: 4, sellers: 5 });
+    expect(r!.liquidity.topPool!.h24).toEqual({ buys: 529, sells: 658, buyers: 228, sellers: 244 });
+    expect(r!.liquidity.tx).toEqual({
+      h1: { buys: 215, sells: 81, buyers: 92, sellers: 31 },
+      h24: { buys: 4892, sells: 4828, buyers: 1236, sellers: 1307 },
+    });
     expect(r!.community.susReports).toBe(0);
   });
 
@@ -218,10 +221,11 @@ describe('buildReport', () => {
     expect(r!.address).toBe(BONK);
   });
 
-  it('marks pools as partial and nulls the liquidity fields when the pools call fails', async () => {
+  it('marks pools as partial, nulls pool fields and keeps the price total when the pools call fails', async () => {
     stubFetch({ pools: () => json({}, 500) });
     const r = await buildReport({}, BONK, NOW);
     expect(r!.partial).toEqual(['pools']);
+    expect(r!.liquidity.totalReserveUsd).toBeCloseTo(1308660.8749, 3);
     expect(r!.liquidity.topPool).toBeNull();
     expect(r!.liquidity.tx).toEqual({ h1: null, h24: null });
     expect(r!.security.mintAuthority).toBe('no');
@@ -269,7 +273,7 @@ describe('R44/R45: calibrated liquidity, tx and community', () => {
     attributes: { address: addr, reserve_in_usd: '5000', pool_created_at: '2026-06-01T00:00:00Z', ...extra },
     relationships: { base_token: { data: { id: `solana_${base}`, type: 'token' } }, dex: { data: { id: 'orca', type: 'dex' } } },
   });
-  const win = (b: number, s: number) => ({ buys: b, sells: s });
+  const win = (b: number, s: number) => ({ buys: b, sells: s, buyers: b, sellers: s });
   const poolsOf = (...data: unknown[]) => () => json({ data, included: [] });
   const noDetail = { pool: () => json({ data: { attributes: {} } }) };
 
@@ -277,7 +281,7 @@ describe('R44/R45: calibrated liquidity, tx and community', () => {
     stubFetch();
     const r = await buildReport({}, USDC, NOW);
     expect(r!.liquidity.totalReserveUsd).toBeCloseTo(298639915.1158, 3);
-    expect(r!.liquidity.totalReserveUsd).toBeGreaterThan(100_000_000); // the pool sum is only ~61.6M
+    expect(r!.liquidity.totalReserveUsd).toBeLessThan(299_000_000); // the pools sum to about $6.16B
   });
   it('falls back to the pool sum when the price call has no total', async () => {
     stubFetch({
@@ -341,7 +345,7 @@ describe('R50-R53: pools that matter', () => {
     attributes: { address: addr, reserve_in_usd: reserve, ...extra },
     relationships: { base_token: { data: { id: `solana_${base}`, type: 'token' } } },
   });
-  const win = (b: number, s: number) => ({ buys: b, sells: s });
+  const win = (b: number, s: number) => ({ buys: b, sells: s, buyers: b, sellers: s });
   const run = (...data: unknown[]) => {
     stubFetch({ pools: () => json({ data }), pool: () => json({ data: { attributes: {} } }) });
     return buildReport({}, BONK, NOW);
@@ -376,7 +380,35 @@ describe('R50-R53: pools that matter', () => {
       pool('real', BONK, '5000', { transactions: { h1: win(10, 30), h24: win(100, 300) } }),
       pool('dust', BONK, '200', { transactions: { h1: win(500, 0), h24: win(500, 0) } }),
     );
-    expect(r!.liquidity.tx).toEqual({ h1: win(10, 30), h24: win(100, 300) });
+    // Sellers still count the dust pool; buyers do not.
+    expect(r!.liquidity.tx).toEqual({
+      h1: { buys: 10, buyers: 10, sells: 30, sellers: 30 },
+      h24: { buys: 100, buyers: 100, sells: 300, sellers: 300 },
+    });
+  });
+  it('R55: a dump in a dust pool still shows in sellers', async () => {
+    const r = await run(
+      pool('real', BONK, '5000', { transactions: { h1: win(10, 5), h24: win(10, 5) } }),
+      pool('dust', BONK, '200', { transactions: { h1: win(0, 80), h24: win(0, 80) } }),
+    );
+    expect(r!.liquidity.tx.h1).toMatchObject({ sellers: 85, sells: 85, buyers: 10 });
+  });
+  it('R55: with no major base pool, buyers fall back to all base pools', async () => {
+    const r = await run(pool('a', BONK, '200', { transactions: { h1: win(3, 4), h24: win(3, 4) } }), pool('b', BONK, '50', { transactions: { h1: win(2, 1), h24: win(2, 1) } }));
+    expect(r!.liquidity.tx.h1).toEqual({ buys: 5, buyers: 5, sells: 5, sellers: 5 });
+  });
+  it('R52: a base pool at exactly the major reserve counts for buyers', async () => {
+    const r = await run(
+      pool('edge', BONK, '1000', { transactions: { h1: win(7, 1), h24: win(7, 1) } }),
+      pool('under', BONK, '999.99', { transactions: { h1: win(50, 1), h24: win(50, 1) } }),
+    );
+    expect(r!.liquidity.tx.h1).toMatchObject({ buyers: 7, sellers: 2 });
+  });
+  it('R60: a negative first count is not turned into a clean zero', async () => {
+    const r = await run(pool('a', BONK, '9000', { community_sus_report: -5 }), pool('b', BONK, '100', { community_sus_report: 3 }));
+    expect(r!.community.susReports).toBe(3);
+    expect((await run(pool('a', BONK, '9000', { community_sus_report: -5 })))!.community.susReports).toBe(-5);
+    expect((await run(pool('a', BONK, '9000', { community_sus_report: 'abc' })))!.community.susReports).toBeNull();
   });
   it('R53: with no major pool, age falls back to the oldest pool of any size', async () => {
     const r = await run(
@@ -384,6 +416,63 @@ describe('R50-R53: pools that matter', () => {
       pool('b', BONK, '10', { pool_created_at: '2026-12-09T11:40:00Z' }),
     );
     expect(r!.liquidity.oldestPoolCreatedAt).toBe('2026-12-09T11:40:00Z');
+  });
+  it('R57: the top pool is the biggest base pool within the price total, not an inflated scam pool', async () => {
+    stubFetch({
+      pools: () =>
+        json({
+          data: [
+            pool('scam', BONK, '5000000000', { pool_created_at: '2026-12-09T05:00:00Z' }),
+            pool('quote', USDC, '900000', { pool_created_at: '2026-12-09T05:00:00Z' }),
+            pool('real', BONK, '40000', { pool_created_at: '2023-01-01T00:00:00Z' }),
+          ],
+        }),
+      pool: () => json({ data: { attributes: {} } }),
+    });
+    const r = await buildReport({}, BONK, NOW); // price total for BONK is $1.3M
+    expect(r!.liquidity.topPool!.address).toBe('real');
+  });
+  it('R57: with no base pool under the total, the biggest pool under it is used', async () => {
+    stubFetch({
+      pools: () => json({ data: [pool('scam', BONK, '5000000000'), pool('quote', USDC, '900000'), pool('small', USDC, '70')] }),
+      pool: () => json({ data: { attributes: {} } }),
+    });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.topPool!.address).toBe('quote');
+  });
+  it('R57: when nothing fits under the total, there is no top pool', async () => {
+    stubFetch({ pools: () => json({ data: [pool('scam', BONK, '5000000000')] }), pool: () => json({ data: { attributes: {} } }) });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.topPool).toBeNull();
+  });
+  it('R57: with no price total, base pools are preferred over a bigger quote pool', async () => {
+    stubFetch({
+      price: () => json({ data: { attributes: { token_prices: { [BONK]: '1' } } } }),
+      pools: () => json({ data: [pool('quote', USDC, '900000'), pool('base', BONK, '40000')] }),
+      pool: () => json({ data: { attributes: {} } }),
+    });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.topPool!.address).toBe('base');
+  });
+  it('R57: USDC is not graded on a scam pool: no locked check, top pool is not a STELLAR/USDC pool', async () => {
+    const recorded = fx('usdc-pools') as { data: Record<string, unknown>[] };
+    const real = {
+      id: 'solana_realusdc',
+      type: 'pool',
+      attributes: {
+        address: 'realusdc',
+        reserve_in_usd: '40000000',
+        pool_created_at: '2023-03-01T00:00:00Z',
+        transactions: { h1: win(50, 50), h24: win(500, 500) },
+      },
+      relationships: { base_token: { data: { id: `solana_${USDC}`, type: 'token' } } },
+    };
+    stubFetch({
+      pools: () => json({ ...recorded, data: [...recorded.data, real] }),
+      pool: () => json({ data: { attributes: { locked_liquidity_percentage: '0' } } }),
+    });
+    const r = await buildReport({}, USDC, NOW);
+    const scam = recorded.data.map((p) => (p.attributes as { address: string }).address);
+    expect(scam).not.toContain(r!.liquidity.topPool!.address);
+    expect(r!.liquidity.topPool!.address).toBe('realusdc');
+    expect(evaluate(r!, NOW).checks.map((c) => c.id)).not.toContain('locked');
   });
   it('R53: a major pool still wins over an older dust pool', async () => {
     const r = await run(

@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { CHECK_TITLES, evaluate, isListed, type Check, type CheckId, type XrayReport } from '../src';
+import { CHECK_TITLES, evaluate, isListed, type Check, type CheckId, type TxWindow, type XrayReport } from '../src';
 
 const NOW = new Date('2026-12-09T12:00:00Z');
 const H = 3600_000;
 const D = 24 * H;
 const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+
+/** A window where every trade is its own wallet. */
+const w = (buys: number, sells: number) => ({ buys, sells, buyers: buys, sellers: sells });
 
 function baseReport(): XrayReport {
   return {
@@ -27,15 +30,15 @@ function baseReport(): XrayReport {
       totalReserveUsd: 600_000,
       oldestPoolCreatedAt: ago(90 * D),
       poolCount: 3,
-      tx: { h1: { buys: 100, sells: 80 }, h24: { buys: 1000, sells: 900 } },
+      tx: { h1: w(100, 80), h24: w(1000, 900) },
       topPool: {
         address: 'Pool',
         dex: 'raydium',
         reserveUsd: 500_000,
         createdAt: ago(90 * D),
         lockedLiquidityPct: 95,
-        h1: { buys: 100, sells: 80 },
-        h24: { buys: 1000, sells: 900 },
+        h1: w(100, 80),
+        h24: w(1000, 900),
       },
     },
     community: { susReports: 0 },
@@ -48,7 +51,7 @@ function with_(f: (r: XrayReport) => void): XrayReport {
   return r;
 }
 
-/** A report whose oldest pool is young, so the lock check applies. */
+/** A report whose top pool is young, so the lock check applies. */
 const young = (f: (r: XrayReport) => void = () => {}): XrayReport =>
   with_((r) => {
     r.liquidity.topPool!.createdAt = ago(10 * D);
@@ -186,7 +189,7 @@ describe('evaluate: overall', () => {
         r.liquidity.totalReserveUsd = 999_999_999_999;
         r.liquidity.oldestPoolCreatedAt = ago(1000);
         r.liquidity.topPool!.lockedLiquidityPct = 0;
-        r.liquidity.tx.h1 = { buys: 1_000_000, sells: 9_999_999 };
+        r.liquidity.tx.h1 = w(1_000_000, 9_999_999);
         r.community.susReports = 12345;
       }),
       with_((r) => {
@@ -200,7 +203,7 @@ describe('evaluate: overall', () => {
         r.liquidity.totalReserveUsd = 20_000;
         r.liquidity.oldestPoolCreatedAt = ago(3 * D);
         r.liquidity.topPool!.lockedLiquidityPct = 20;
-        r.liquidity.tx.h1 = { buys: 40, sells: 50 };
+        r.liquidity.tx.h1 = w(40, 50);
         r.community.susReports = 1;
       }),
       with_((r) => {
@@ -218,7 +221,7 @@ describe('evaluate: overall', () => {
         f(r);
       });
     reports.push(
-      // listed: capped holders, contextual community copy, old pool (locked omitted)
+      // listed: holders past the ceiling, reports past the green limit, old top pool (locked omitted)
       listed((r) => {
         r.security.top10Pct = 99.9;
         r.community.susReports = 12345;
@@ -230,18 +233,23 @@ describe('evaluate: overall', () => {
         r.community.susReports = 1;
         r.liquidity.oldestPoolCreatedAt = ago(2 * D);
         r.liquidity.topPool!.createdAt = ago(2 * D);
-        r.liquidity.tx = { h1: { buys: 1, sells: 5_000_000 }, h24: null };
+        r.liquidity.tx = { h1: w(1, 5_000_000), h24: null };
       }),
       // non-listed, young, thin hour so the 24h wording is used, huge community count
       with_((r) => {
         r.liquidity.oldestPoolCreatedAt = ago(1000);
         r.liquidity.topPool!.createdAt = ago(1000);
-        r.liquidity.tx = { h1: { buys: 1, sells: 2 }, h24: { buys: 9_999_999, sells: 99_999_999 } };
+        r.liquidity.tx = { h1: w(1, 2), h24: w(9_999_999, 99_999_999) };
         r.community.susReports = 999_999;
         r.security.top10Pct = 99.99;
       }),
       // listed with selling pressure capped to yellow
-      listed((r) => (r.liquidity.tx = { h1: { buys: 8, sells: 70 }, h24: null })),
+      listed((r) => (r.liquidity.tx = { h1: w(8, 70), h24: null })),
+      // listed just under the community limit, with huge wash counts
+      listed((r) => {
+        r.community.susReports = 24;
+        r.liquidity.tx = { h1: { buys: 99_999_999, buyers: 1, sells: 5, sellers: 12345 }, h24: null };
+      }),
       // locked omitted for an old pool
       baseReport(),
     );
@@ -325,8 +333,8 @@ describe('bad numbers are never graded', () => {
     }],
     ['trust', (r, v) => (r.security.gtScore = v)],
     ['community', (r, v) => (r.community.susReports = v)],
-    ['selling', (r, v) => (r.liquidity.tx.h1 = { buys: v, sells: 50 })],
-    ['selling', (r, v) => (r.liquidity.tx.h1 = { buys: 50, sells: v })],
+    ['selling', (r, v) => (r.liquidity.tx.h1 = w(v, 50))],
+    ['selling', (r, v) => (r.liquidity.tx.h1 = w(50, v))],
   ];
   it.each(cases.flatMap(([id, set]) => [NaN, Infinity, -Infinity, -1].map((v) => [id, set, v] as const)))(
     '%# %s is unknown',
@@ -343,9 +351,9 @@ describe('bad numbers are never graded', () => {
 
 describe('copy stays true to the numbers', () => {
   it('selling 150/100 does not claim sales are not ahead', () => {
-    const c = get(with_((r) => (r.liquidity.tx.h1 = { buys: 100, sells: 150 })), 'selling');
+    const c = get(with_((r) => (r.liquidity.tx.h1 = w(100, 150))), 'selling');
     expect(c.status).toBe('green');
-    expect(c.sentence).toBe('In the last hour there were 150 sells to 100 buys, slightly more sells than buys.');
+    expect(c.sentence).toBe('In the last hour, 150 wallets sold and 100 bought, slightly more sellers than buyers.');
   });
   it('selling with fewer sells keeps the calm wording', () => {
     const c = get(baseReport(), 'selling');
@@ -491,42 +499,42 @@ describe('holders / dev', () => {
 });
 
 describe('selling', () => {
-  const sell = (h1: { buys: number; sells: number } | null, h24: { buys: number; sells: number } | null) =>
+  const sell = (h1: TxWindow | null, h24: TxWindow | null) =>
     get(with_((r) => {
       r.liquidity.tx.h1 = h1;
       r.liquidity.tx.h24 = h24;
     }), 'selling');
   it('h1 301/100 is red', () => {
-    expect(sell({ buys: 100, sells: 301 }, null)).toMatchObject({ status: 'red', value: '3.0× more sells' });
+    expect(sell(w(100, 301), null)).toMatchObject({ status: 'red', value: '301 sellers / 100 buyers' });
   });
   it('ratio boundaries', () => {
-    expect(sell({ buys: 100, sells: 300 }, null).status).toBe('yellow');
-    expect(sell({ buys: 100, sells: 151 }, null).status).toBe('yellow');
-    expect(sell({ buys: 100, sells: 150 }, null).status).toBe('green');
+    expect(sell(w(100, 300), null).status).toBe('yellow');
+    expect(sell(w(100, 151), null).status).toBe('yellow');
+    expect(sell(w(100, 150), null).status).toBe('green');
   });
   it('falls back to h24 when h1 has under 20 trades', () => {
-    const c = sell({ buys: 5, sells: 10 }, { buys: 100, sells: 400 });
+    const c = sell(w(5, 10), w(100, 400));
     expect(c.status).toBe('red');
     expect(c.sentence).toContain('24 hours');
   });
   it('uses h1 at exactly 20 trades', () => {
-    expect(sell({ buys: 10, sells: 10 }, { buys: 100, sells: 900 }).status).toBe('green');
+    expect(sell(w(10, 10), w(100, 900)).status).toBe('green');
   });
   it('thin h1 with no h24 is unknown', () => {
-    expect(sell({ buys: 5, sells: 10 }, null).status).toBe('unknown');
+    expect(sell(w(5, 10), null).status).toBe('unknown');
   });
   it('null h1 uses h24', () => {
-    expect(sell(null, { buys: 100, sells: 400 }).status).toBe('red');
+    expect(sell(null, w(100, 400)).status).toBe('red');
   });
   it('empty window or no pool is unknown', () => {
-    expect(sell({ buys: 0, sells: 0 }, { buys: 0, sells: 0 })).toMatchObject({ status: 'unknown', value: '—' });
+    expect(sell(w(0, 0), w(0, 0))).toMatchObject({ status: 'unknown', value: '—' });
     expect(get(with_((r) => (r.liquidity.tx = { h1: null, h24: null })), 'selling').status).toBe('unknown');
   });
   it('zero buys does not divide by zero', () => {
-    expect(sell({ buys: 0, sells: 25 }, null).status).toBe('red');
+    expect(sell(w(0, 25), null).status).toBe('red');
   });
   it('shows counts when sells do not exceed buys', () => {
-    expect(sell({ buys: 80, sells: 50 }, null).value).toBe('50 sells / 80 buys');
+    expect(sell(w(80, 50), null).value).toBe('50 sellers / 80 buyers');
   });
 });
 
@@ -548,8 +556,8 @@ describe('locked / trust / community', () => {
   it('community', () => {
     const s = (n: number | null) => get(with_((r) => (r.community.susReports = n)), 'community');
     expect(s(0)).toMatchObject({ status: 'green', value: '0 reports' });
-    expect(s(1)).toMatchObject({ status: 'yellow', value: '1 report', sentence: '1 person reported its main pool as suspicious on GeckoTerminal.' });
-    expect(s(2)).toMatchObject({ status: 'yellow', value: '2 reports', sentence: '2 people reported its main pool as suspicious on GeckoTerminal.' });
+    expect(s(1)).toMatchObject({ status: 'yellow', value: '1 report', sentence: '1 person reported one of its trading pools as suspicious on GeckoTerminal.' });
+    expect(s(2)).toMatchObject({ status: 'yellow', value: '2 reports', sentence: '2 people reported one of its trading pools as suspicious on GeckoTerminal.' });
     expect(s(null).status).toBe('unknown');
   });
 });
@@ -616,7 +624,7 @@ describe('R43: listed tokens', () => {
     const c = get(listed((r) => (r.security.top10Pct = 64.7)), 'holders');
     expect(c).toMatchObject({
       status: 'yellow',
-      sentence: 'The top 10 wallets hold 64.7%. For a listed token these are often exchanges and treasuries.',
+      sentence: 'The top 10 wallets hold 64.7%. For a token listed on CoinGecko these are often exchanges and treasuries.',
     });
     expect(get(with_((r) => (r.security.top10Pct = 64.7)), 'holders').status).toBe('red');
   });
@@ -626,7 +634,7 @@ describe('R43: listed tokens', () => {
   it('listed with 11 reports is green with context; non-listed with 1 is yellow', () => {
     expect(get(listed((r) => (r.community.susReports = 11)), 'community')).toMatchObject({
       status: 'green',
-      sentence: '11 people reported its main pool. Reports are common on widely traded tokens.',
+      sentence: '11 people reported one of its trading pools as suspicious on GeckoTerminal. This is common for listed tokens.',
     });
     expect(get(with_((r) => (r.community.susReports = 1)), 'community').status).toBe('yellow');
   });
@@ -638,10 +646,10 @@ describe('R43: listed tokens', () => {
 describe('R44: selling from summed base-pool windows', () => {
   const sell = (tx: XrayReport['liquidity']['tx']) => get(with_((r) => (r.liquidity.tx = tx)), 'selling');
   it('h1 420 buys / 231 sells is green', () => {
-    expect(sell({ h1: { buys: 420, sells: 231 }, h24: null }).status).toBe('green');
+    expect(sell({ h1: w(420, 231), h24: null }).status).toBe('green');
   });
   it('thin h1 uses h24', () => {
-    const c = sell({ h1: { buys: 3, sells: 4 }, h24: { buys: 100, sells: 400 } });
+    const c = sell({ h1: w(3, 4), h24: w(100, 400) });
     expect(c.status).toBe('red');
     expect(c.sentence).toContain('24 hours');
   });
@@ -650,30 +658,81 @@ describe('R44: selling from summed base-pool windows', () => {
   });
 });
 
-describe('R54: listed selling red is capped to yellow', () => {
-  const tx = { h1: { buys: 8, sells: 70 }, h24: null };
-  it('listed + 8.8x is yellow with the swing sentence', () => {
-    const r = with_((r) => {
-      r.token.coingeckoCoinId = 'jito-staked-sol';
-      r.security.gtVerified = true;
-      r.liquidity.tx = tx;
-    });
-    expect(get(r, 'selling')).toMatchObject({
+describe('R54/R59: listed selling cap is bounded', () => {
+  const listedTx = (tx: XrayReport['liquidity']['tx']) =>
+    get(
+      with_((r) => {
+        r.token.coingeckoCoinId = 'jito-staked-sol';
+        r.security.gtVerified = true;
+        r.liquidity.tx = tx;
+      }),
+      'selling',
+    );
+  it('listed + 8.8x is yellow with the CoinGecko sentence', () => {
+    expect(listedTx({ h1: w(8, 70), h24: null })).toMatchObject({
       status: 'yellow',
-      sentence: 'In the last hour there were 70 sells to 8 buys. Listed tokens often see swings like this.',
-      value: '8.8× more sells',
+      sentence: 'In the last hour, 70 wallets sold and 8 bought. Tokens listed on CoinGecko often see this.',
+      value: '70 sellers / 8 buyers',
     });
   });
+  it('the ceiling: exactly 10x stays capped, 10.1x is red', () => {
+    expect(listedTx({ h1: w(10, 100), h24: null }).status).toBe('yellow');
+    const over = listedTx({ h1: w(10, 101), h24: null });
+    expect(over.status).toBe('red');
+    expect(over.sentence).toBe('In the last hour, 101 wallets sold and 10 bought, so people are dumping it.');
+  });
   it('non-listed + 8.8x stays red', () => {
-    expect(get(with_((r) => (r.liquidity.tx = tx)), 'selling')).toMatchObject({ status: 'red' });
+    expect(get(with_((r) => (r.liquidity.tx = { h1: w(8, 70), h24: null })), 'selling')).toMatchObject({ status: 'red' });
   });
   it('listed with a milder ratio keeps the normal wording', () => {
     const r = with_((r) => {
       r.token.coingeckoCoinId = 'x';
       r.security.gtVerified = true;
-      r.liquidity.tx = { h1: { buys: 100, sells: 200 }, h24: null };
+      r.liquidity.tx = { h1: w(100, 200), h24: null };
     });
     expect(get(r, 'selling').sentence).toContain('outpacing');
+  });
+});
+
+describe('R58: selling is graded on unique wallets', () => {
+  it('wash buys (many trades, few wallets) do not offset sellers', () => {
+    const c = get(with_((r) => (r.liquidity.tx = { h1: { buys: 1000, buyers: 5, sells: 60, sellers: 50 }, h24: null })), 'selling');
+    expect(c.status).toBe('red');
+    expect(c.value).toBe('50 sellers / 5 buyers');
+  });
+  it('the activity floor is wallets: thin h1 wallets fall back to h24', () => {
+    const c = get(
+      with_((r) => (r.liquidity.tx = { h1: { buys: 500, buyers: 3, sells: 500, sellers: 4 }, h24: w(100, 400) })),
+      'selling',
+    );
+    expect(c.sentence).toContain('24 hours');
+  });
+  it('grammar: one wallet', () => {
+    const c = get(with_((r) => (r.liquidity.tx = { h1: null, h24: w(30, 1) })), 'selling');
+    expect(c.sentence).toBe('In the last 24 hours, 1 wallet sold and 30 bought, so sales are not outpacing purchases.');
+    expect(c.value).toBe('1 seller / 30 buyers');
+  });
+});
+
+describe('R59: other listed caps are bounded', () => {
+  const listed = (f: (r: XrayReport) => void) =>
+    with_((r) => {
+      r.token.coingeckoCoinId = 'jupiter';
+      r.security.gtVerified = true;
+      f(r);
+    });
+  it('holders: exactly 90 stays capped at yellow, 90.1 is red', () => {
+    expect(get(listed((r) => (r.security.top10Pct = 90)), 'holders').status).toBe('yellow');
+    const over = get(listed((r) => (r.security.top10Pct = 90.1)), 'holders');
+    expect(over.status).toBe('red');
+    expect(over.sentence).toContain('some may be exchanges or pools');
+  });
+  it('community: 24 reports stay green for a listed token, 25 is yellow', () => {
+    expect(get(listed((r) => (r.community.susReports = 24)), 'community').status).toBe('green');
+    expect(get(listed((r) => (r.community.susReports = 25)), 'community')).toMatchObject({
+      status: 'yellow',
+      sentence: '25 people reported one of its trading pools as suspicious on GeckoTerminal.',
+    });
   });
 });
 
@@ -695,7 +754,7 @@ describe('calibration on realistic tokens', () => {
       r.liquidity.totalReserveUsd = 297_841_442;
       r.liquidity.oldestPoolCreatedAt = ago(215 * D);
       r.liquidity.topPool!.lockedLiquidityPct = 0;
-      r.liquidity.tx = { h1: { buys: 4000, sells: 3900 }, h24: { buys: 90_000, sells: 88_000 } };
+      r.liquidity.tx = { h1: w(4000, 3900), h24: w(90_000, 88_000) };
       r.community.susReports = 13;
     });
     const v = evaluate(r, NOW);
@@ -707,10 +766,12 @@ describe('calibration on realistic tokens', () => {
       r.security = { ...r.security, gtVerified: false, gtScore: 20, top10Pct: 38 };
       r.liquidity.totalReserveUsd = 3072;
       r.liquidity.oldestPoolCreatedAt = ago(3 * 60_000);
+      r.liquidity.topPool!.createdAt = ago(3 * 60_000);
       r.liquidity.topPool!.lockedLiquidityPct = 0;
       r.community.susReports = 1;
     });
     const v = evaluate(r, NOW);
+    expect(v.checks.map((c) => c.id)).toContain('locked');
     expect(v.reds).toBeGreaterThanOrEqual(2);
     expect(v.tone).toBe('red');
   });

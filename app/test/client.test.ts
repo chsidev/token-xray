@@ -197,6 +197,13 @@ describe('isXrayReport', () => {
     expect(isXrayReport({ ...report, address: 42 })).toBe(false)
     expect(isXrayReport({ ...report, community: undefined })).toBe(false)
   })
+  it('rejects a report from an older Worker that has no liquidity.tx, or a malformed window', () => {
+    const { tx: _tx, ...oldLiquidity } = report.liquidity
+    expect(isXrayReport({ ...report, liquidity: oldLiquidity })).toBe(false)
+    const window = { buys: 3, buyers: 2, sells: 4, sellers: 3 }
+    expect(isXrayReport({ ...report, liquidity: { ...report.liquidity, tx: { h1: window, h24: null } } })).toBe(true)
+    expect(isXrayReport({ ...report, liquidity: { ...report.liquidity, tx: { h1: { buys: 3, sells: 4 }, h24: null } } })).toBe(false)
+  })
 })
 
 describe('postSnapshots and postPrices', () => {

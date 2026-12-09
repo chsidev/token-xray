@@ -19,7 +19,8 @@ export type CheckId =
   | 'trust'
   | 'community';
 
-export type TxWindow = { buys: number; sells: number };
+/** Trades and distinct wallets in one GeckoTerminal window. */
+export type TxWindow = { buys: number; sells: number; buyers: number; sellers: number };
 
 export type XrayReport = {
   address: string;

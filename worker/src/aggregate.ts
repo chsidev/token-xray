@@ -51,16 +51,38 @@ function txWindow(x: unknown): TxWindow | null {
   const w = obj(x);
   const buys = num(w.buys);
   const sells = num(w.sells);
-  return buys === null || sells === null ? null : { buys, sells };
+  const buyers = num(w.buyers);
+  const sellers = num(w.sellers);
+  return buys === null || sells === null || buyers === null || sellers === null ? null : { buys, sells, buyers, sellers };
 }
 
-/** Sums buys/sells over the pools that report a window; null when none do. */
-function sumWindows(windows: (TxWindow | null)[]): TxWindow | null {
-  const seen = windows.filter((w): w is TxWindow => w !== null);
-  return seen.length === 0 ? null : { buys: seen.reduce((n, w) => n + w.buys, 0), sells: seen.reduce((n, w) => n + w.sells, 0) };
+type BaseWindow = { reserve: number | null; w: TxWindow | null };
+
+/**
+ * Trades summed over the token's own pools. Sellers and sells count every base pool, so a dump in a small
+ * pool still shows; buyers and buys count major pools only (all base pools if none is major), so padding
+ * a dust pool with tiny buys cannot hide selling. Null when no base pool reports a window.
+ */
+function sumWindows(pools: BaseWindow[]): TxWindow | null {
+  const seen = pools.filter((p): p is { reserve: number | null; w: TxWindow } => p.w !== null);
+  if (seen.length === 0) return null;
+  const major = seen.filter((p) => p.reserve !== null && p.reserve >= MAJOR_POOL_MIN_RESERVE_USD);
+  const side = major.length > 0 ? major : seen;
+  const add = (ps: { w: TxWindow }[], k: keyof TxWindow) => ps.reduce((n, p) => n + p.w[k], 0);
+  return { buys: add(side, 'buys'), buyers: add(side, 'buyers'), sells: add(seen, 'sells'), sellers: add(seen, 'sellers') };
 }
 
-export function mapPools(raw: unknown, mint = ''): {
+/**
+ * The main pool: the biggest pool of this token (as base) that is no larger than CoinGecko's own total.
+ * Pools above that total are inflated or faked. With no total known, any base pool, then any pool.
+ */
+function pickTop(pools: { pool: Json; reserve: number | null; isBase: boolean }[], cap: number | null) {
+  const best = (xs: typeof pools) => xs.reduce<(typeof pools)[number] | null>((b, p) => (!b || (p.reserve ?? -Infinity) > (b.reserve ?? -Infinity) ? p : b), null);
+  const fits = (p: (typeof pools)[number]) => (cap === null ? true : p.reserve !== null && p.reserve <= cap);
+  return best(pools.filter((p) => p.isBase && fits(p))) ?? best(pools.filter(fits));
+}
+
+export function mapPools(raw: unknown, mint: string, reserveCap: number | null = null): {
   poolCount: number;
   totalReserveUsd: number | null;
   oldestPoolCreatedAt: string | null;
@@ -77,29 +99,27 @@ export function mapPools(raw: unknown, mint = ''): {
   }
 
   let total: number | null = null;
-  let top: { pool: Json; reserve: number | null } | null = null;
+  const entries: { pool: Json; reserve: number | null; isBase: boolean }[] = [];
   let oldest: { at: string; ms: number } | null = null;
   let oldestAny: { at: string; ms: number } | null = null;
   let sus: number | null = null;
   const baseId = `solana_${mint}`;
-  const baseWindows: { h1: (TxWindow | null)[]; h24: (TxWindow | null)[] } = { h1: [], h24: [] };
+  const baseWindows: { h1: BaseWindow[]; h24: BaseWindow[] } = { h1: [], h24: [] };
 
   for (const pool of pools) {
     const a = obj(pool.attributes);
     const reserve = num(a.reserve_in_usd);
     if (reserve !== null) total = (total ?? 0) + reserve;
-    if (obj(obj(obj(pool.relationships).base_token).data).id === baseId) {
-      // Dust pools are skipped for trades so wash trading there cannot mask dumping in the real pools.
-      if (reserve !== null && reserve >= MAJOR_POOL_MIN_RESERVE_USD) {
-        const t = obj(a.transactions);
-        baseWindows.h1.push(txWindow(t.h1));
-        baseWindows.h24.push(txWindow(t.h24));
-      }
+    const isBase = obj(obj(obj(pool.relationships).base_token).data).id === baseId;
+    entries.push({ pool, reserve, isBase });
+    if (isBase) {
+      const t = obj(a.transactions);
+      baseWindows.h1.push({ reserve, w: txWindow(t.h1) });
+      baseWindows.h24.push({ reserve, w: txWindow(t.h24) });
       // Highest count on the token's own pools; quote-side pairings are where scam pile-ons happen.
       const reports = num(a.community_sus_report);
-      if (reports !== null) sus = Math.max(sus ?? 0, reports);
+      if (reports !== null) sus = sus === null ? reports : Math.max(sus, reports);
     }
-    if (!top || (reserve ?? -Infinity) > (top.reserve ?? -Infinity)) top = { pool, reserve };
 
     const created = str(a.pool_created_at);
     const ms = created ? Date.parse(created) : NaN;
@@ -109,6 +129,7 @@ export function mapPools(raw: unknown, mint = ''): {
     }
   }
 
+  const top = pickTop(entries, reserveCap);
   let topPool: ReturnType<typeof mapPools>['topPool'] = null;
   if (top) {
     const a = obj(top.pool.attributes);
@@ -191,8 +212,8 @@ async function assemble(
   if (price.status === 'rejected') partial.push('price');
 
   const infoMapped = info.status === 'fulfilled' ? mapInfo(info.value) : EMPTY_INFO;
-  const poolsMapped = pools.status === 'fulfilled' ? mapPools(pools.value, mint) : null;
   const priceMapped = price.status === 'fulfilled' ? mapPrice(price.value, mint) : { priceUsd: null, change24hPct: null, totalReserveUsd: null };
+  const poolsMapped = pools.status === 'fulfilled' ? mapPools(pools.value, mint, priceMapped.totalReserveUsd) : null;
 
   // Second wave: top-pool detail, and token details only when `info` did not supply a name.
   // Upstream-supplied ids only go into a path once they look like an address.
