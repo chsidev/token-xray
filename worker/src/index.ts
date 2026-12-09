@@ -1,5 +1,6 @@
 import { buildReport, buildSnapshots } from './aggregate';
 import { fetchPrices, type Env } from './cg';
+import { MemoryCache, tieredCache } from './cache';
 import { handle, type CacheLike } from './http';
 
 /** `caches.default` is keyed by URL; these synthetic URLs are never fetched. */
@@ -15,13 +16,15 @@ const edgeCache: CacheLike = {
   },
 };
 
+const cache = tieredCache(new MemoryCache(), edgeCache);
+
 export default {
   fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     return handle(req, env, {
       buildReport,
       buildSnapshots,
       fetchPrices,
-      cache: edgeCache,
+      cache,
       limiter: env.RL ?? null,
       now: () => new Date(),
       waitUntil: (p) => ctx.waitUntil(p),

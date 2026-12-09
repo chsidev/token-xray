@@ -9,7 +9,7 @@ const POOL = '5zpyutJu9ee6jFymDGoK7F6S5Kczqtc9FomP3ueKuyA9';
 const NOW = new Date('2026-12-09T12:00:00Z');
 const BASE = 'https://worker.example';
 
-const report = (address: string) => ({ address, token: { symbol: 'T' } }) as unknown as XrayReport;
+const report = (address: string) => ({ address, partial: [], token: { symbol: 'T' } }) as unknown as XrayReport;
 const snap = (address: string): Snapshot => ({ address, symbol: 'T', priceUsd: 1, totalReserveUsd: 2, reds: 0, at: NOW.toISOString() });
 
 function mapCache(): CacheLike & { store: Map<string, { value: string; ttl: number }> } {
@@ -214,9 +214,9 @@ describe('POST /v1/snapshots', () => {
   it('rejects a 9 KB body by content-length and by actual size', async () => {
     const { call, deps } = setup();
     const big = JSON.stringify({ addresses: [USDC], pad: 'x'.repeat(9 * 1024) });
-    const withHeader = await call('/v1/snapshots', { method: 'POST', body: big, headers: { 'content-length': String(big.length) } });
+    const withHeader = await call('/v1/snapshots', { method: 'POST', body: big, headers: { 'content-type': 'application/json', 'content-length': String(big.length) } });
     expect(withHeader.status).toBe(400);
-    const lying = await call('/v1/snapshots', { method: 'POST', body: big, headers: { 'content-length': '10' } });
+    const lying = await call('/v1/snapshots', { method: 'POST', body: big, headers: { 'content-type': 'application/json', 'content-length': '10' } });
     expect(lying.status).toBe(400);
     expect(deps.buildSnapshots).not.toHaveBeenCalled();
   });
@@ -286,6 +286,94 @@ describe('POST /v1/prices', () => {
     const res = await call(path, init);
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: 'upstream' });
+  });
+});
+
+describe('partial and negative caching', () => {
+  const partial = (a: string) => ({ ...report(a), partial: ['info'] }) as XrayReport;
+
+  it('never caches a partial report on xray', async () => {
+    const { call, deps } = setup({ buildReport: vi.fn(async (_e: Env, a: string) => partial(a)) });
+    await call(`/v1/xray/${USDC}`);
+    await call(`/v1/xray/${USDC}`);
+    expect(deps.buildReport).toHaveBeenCalledTimes(2);
+    expect(deps.cache.store.size).toBe(0);
+  });
+
+  it('never caches a partial report on snapshots', async () => {
+    const { call, deps } = setup({ buildReport: vi.fn(async (_e: Env, a: string) => partial(a)) });
+    vi.mocked(deps.buildSnapshots).mockImplementation(async (env, addrs, now, getReport) => {
+      for (const a of addrs) await getReport!(env, a, now);
+      return [];
+    });
+    const { path, init } = post('/v1/snapshots', { addresses: [USDC] });
+    await call(path, init);
+    await call(path, init);
+    expect(deps.buildReport).toHaveBeenCalledTimes(2);
+    expect(deps.cache.store.size).toBe(0);
+  });
+
+  it('caches a null snapshot report for 60 s and serves it from cache', async () => {
+    const { call, deps } = setup({ buildReport: vi.fn(async () => null) });
+    vi.mocked(deps.buildSnapshots).mockImplementation(async (env, addrs, now, getReport) => {
+      for (const a of addrs) await getReport!(env, a, now);
+      return [];
+    });
+    const { path, init } = post('/v1/snapshots', { addresses: [USDC] });
+    await call(path, init);
+    await call(path, init);
+    expect(deps.buildReport).toHaveBeenCalledTimes(1);
+    expect(deps.cache.store.get(`report900/${USDC}`)?.ttl).toBe(60);
+  });
+});
+
+describe('content type', () => {
+  it('rejects a non-JSON content-type without reading the body', async () => {
+    const { call, deps } = setup();
+    const req = new Request(BASE + '/v1/prices', { method: 'POST', body: JSON.stringify({ addresses: [USDC] }), headers: { 'content-type': 'text/plain' } });
+    const res = await handle(req, {}, deps);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_request' });
+    expect(req.bodyUsed).toBe(false);
+    expect(deps.fetchPrices).not.toHaveBeenCalled();
+    const ok = post('/v1/prices', { addresses: [USDC] }, { 'content-type': 'application/json; charset=utf-8' });
+    expect((await call(ok.path, ok.init)).status).toBe(200);
+  });
+});
+
+describe('weighted rate limiting', () => {
+  const addrs = (n: number) => Array.from({ length: n }, (_, i) => USDC.slice(0, -2) + '1' + 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'[i]!);
+
+  it('charges one unit per snapshot address', async () => {
+    const { call, deps } = setup();
+    const { path, init } = post('/v1/snapshots', { addresses: addrs(10) });
+    expect((await call(path, init)).status).toBe(200);
+    expect(deps.limiter!.limit).toHaveBeenCalledTimes(10);
+  });
+
+  it('stops at the first denial and does no upstream work', async () => {
+    let n = 0;
+    const limit = vi.fn(async () => ({ success: ++n < 4 }));
+    const { call, deps } = setup({ limiter: { limit } });
+    const { path, init } = post('/v1/snapshots', { addresses: addrs(10) });
+    const res = await call(path, init);
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('60');
+    expect(limit).toHaveBeenCalledTimes(4);
+    expect(deps.buildSnapshots).not.toHaveBeenCalled();
+  });
+
+  it('charges ceil(n/30) units for prices', async () => {
+    const { call, deps } = setup();
+    const { path, init } = post('/v1/prices', { addresses: addrs(31) });
+    expect((await call(path, init)).status).toBe(200);
+    expect(deps.limiter!.limit).toHaveBeenCalledTimes(2);
+  });
+
+  it('charges one unit for xray', async () => {
+    const { call, deps } = setup();
+    await call(`/v1/xray/${USDC}`);
+    expect(deps.limiter!.limit).toHaveBeenCalledTimes(1);
   });
 });
 

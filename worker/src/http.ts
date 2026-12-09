@@ -1,5 +1,5 @@
-import { isSolanaAddress } from '@xray/shared';
-import type { XrayReport } from '@xray/shared';
+import { API_LIMITS, isSolanaAddress } from '@xray/shared';
+import type { ApiError, ApiErrorCode, HealthResponse, PricesResponse, SnapshotsResponse, XrayReport } from '@xray/shared';
 import type { buildReport, buildSnapshots } from './aggregate';
 import { UpstreamError, type Env, type fetchPrices } from './cg';
 
@@ -22,11 +22,12 @@ export interface Deps {
   log?: (line: string) => void;
 }
 
-const MAX_BODY_BYTES = 8192;
-const MAX_SNAPSHOT_ADDRESSES = 10;
-const MAX_PRICE_ADDRESSES = 100;
+const MAX_BODY_BYTES = API_LIMITS.bodyMaxBytes;
 const XRAY_TTL_S = 60;
 const REPORT_TTL_S = 900;
+const NEGATIVE_TTL_S = 60;
+/** The price endpoint takes this many addresses per upstream call, so it is also the rate-limit unit. */
+const PRICES_PER_UNIT = 30;
 
 type Route =
   | { kind: 'health' }
@@ -67,13 +68,14 @@ const BASE_HEADERS = {
   'cache-control': 'no-store',
 };
 
-function json(body: unknown, status = 200, extra: Record<string, string> = {}): Response {
+function json<T>(body: T, status = 200, extra: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), { status, headers: { ...BASE_HEADERS, ...extra } });
 }
 
-const fail = (error: string, status: number, extra?: Record<string, string>) => json({ error }, status, extra);
+const fail = (error: ApiErrorCode, status: number, extra?: Record<string, string>) => json<ApiError>({ error }, status, extra);
 
 class BadRequest extends Error {}
+class RateLimited extends Error {}
 
 /** Reads at most MAX_BODY_BYTES, stopping early on a lying or missing content-length. */
 async function readCapped(req: Request): Promise<string> {
@@ -104,6 +106,8 @@ async function readCapped(req: Request): Promise<string> {
 
 /** `{addresses: string[]}` with every entry a valid address; de-duplicated in order, 1..max. */
 async function readAddresses(req: Request, max: number): Promise<string[]> {
+  // Browsers can send text/plain cross-site without a preflight; refuse before reading anything.
+  if (!(req.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) throw new BadRequest();
   let parsed: unknown;
   try {
     parsed = JSON.parse(await readCapped(req));
@@ -141,7 +145,8 @@ async function xray(env: Env, deps: Deps, address: string): Promise<Response> {
   let hit = await cacheRead(deps, key);
   if (!hit) {
     hit = { report: await deps.buildReport(env, address, deps.now()) };
-    cacheWrite(deps, key, hit, XRAY_TTL_S); // negative results too
+    // Negative results are cached too; degraded (partial) reports never are.
+    if (!hit.report || hit.report.partial.length === 0) cacheWrite(deps, key, hit, XRAY_TTL_S);
   }
   return hit.report ? json(hit.report) : fail('not_found', 404);
 }
@@ -151,42 +156,57 @@ async function snapshots(env: Env, deps: Deps, addresses: string[]): Promise<Res
   const getReport: typeof deps.buildReport = async (e, address, now, prefetched) => {
     const key = `report900/${address}`;
     const hit = await cacheRead(deps, key);
-    if (hit?.report) return hit.report;
+    if (hit) return hit.report;
     const report = await deps.buildReport(e, address, now, prefetched);
-    if (report) cacheWrite(deps, key, { report }, REPORT_TTL_S);
+    if (!report) cacheWrite(deps, key, { report }, NEGATIVE_TTL_S);
+    else if (report.partial.length === 0) cacheWrite(deps, key, { report }, REPORT_TTL_S);
     return report;
   };
-  return json({ snapshots: await deps.buildSnapshots(env, addresses, deps.now(), getReport) });
+  return json<SnapshotsResponse>({ snapshots: await deps.buildSnapshots(env, addresses, deps.now(), getReport) });
 }
 
 function mapError(e: unknown): Response {
   if (e instanceof BadRequest) return fail('invalid_request', 400);
+  if (e instanceof RateLimited) return fail('rate_limited', 429, { 'retry-after': '60' });
   if (e instanceof UpstreamError) {
     return e.status === 429 ? fail('rate_limited', 429, { 'retry-after': '30' }) : fail('upstream', 502);
   }
   return fail('internal', 500);
 }
 
-async function allowed(deps: Deps, req: Request): Promise<boolean> {
-  if (!deps.limiter) return true;
-  try {
-    return (await deps.limiter.limit({ key: req.headers.get('cf-connecting-ip') ?? 'unknown' })).success;
-  } catch {
-    return true; // a broken limiter must not take the API down
+/** One limiter unit per call; a broken limiter must not take the API down, so it fails open. */
+async function spend(deps: Deps, key: string, units: number): Promise<void> {
+  if (!deps.limiter) return;
+  for (let i = 0; i < units; i++) {
+    let ok = true;
+    try {
+      ok = (await deps.limiter.limit({ key })).success;
+    } catch {
+      return;
+    }
+    if (!ok) throw new RateLimited();
   }
 }
 
-async function dispatch(req: Request, env: Env, deps: Deps, route: Route): Promise<Response> {
+type Charge = (units: number) => Promise<void>;
+
+async function dispatch(req: Request, env: Env, deps: Deps, route: Route, charge: Charge): Promise<Response> {
   switch (route.kind) {
     case 'health':
-      return json({ ok: true, source: env.CG_API_KEY ? 'pro' : 'keyless' });
+      return json<HealthResponse>({ ok: true, source: env.CG_API_KEY ? 'pro' : 'keyless' });
     case 'xray':
       if (!isSolanaAddress(route.segment)) return fail('invalid_address', 400);
       return xray(env, deps, route.segment);
-    case 'snapshots':
-      return snapshots(env, deps, await readAddresses(req, MAX_SNAPSHOT_ADDRESSES));
-    case 'prices':
-      return json({ prices: await deps.fetchPrices(env, await readAddresses(req, MAX_PRICE_ADDRESSES)) });
+    case 'snapshots': {
+      const addresses = await readAddresses(req, API_LIMITS.snapshotsMax);
+      await charge(addresses.length - 1); // one unit per token, the first was spent on arrival
+      return snapshots(env, deps, addresses);
+    }
+    case 'prices': {
+      const addresses = await readAddresses(req, API_LIMITS.pricesMax);
+      await charge(Math.ceil(addresses.length / PRICES_PER_UNIT) - 1);
+      return json<PricesResponse>({ prices: await deps.fetchPrices(env, addresses) });
+    }
     case 'none':
       return fail('not_found', 404);
   }
@@ -197,7 +217,9 @@ export async function handle(req: Request, env: Env, deps: Deps): Promise<Respon
   const route = match(req.method, new URL(req.url).pathname);
   let res: Response;
   try {
-    res = route.kind !== 'health' && !(await allowed(deps, req)) ? fail('rate_limited', 429, { 'retry-after': '60' }) : await dispatch(req, env, deps, route);
+    const ip = req.headers.get('cf-connecting-ip') ?? 'unknown';
+    if (route.kind !== 'health') await spend(deps, ip, 1);
+    res = await dispatch(req, env, deps, route, (units) => spend(deps, ip, units));
   } catch (e) {
     res = mapError(e);
   }
