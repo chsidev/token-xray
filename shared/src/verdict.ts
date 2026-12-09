@@ -13,6 +13,11 @@ type Draft = { status: Status; sentence: string; value: string };
 
 const unknown = (): Draft => ({ status: 'unknown', sentence: UNKNOWN_SENTENCE, value: '—' });
 
+/** A usable measurement: finite and not negative. Anything else is treated as unknown. */
+function valid(n: number | null): number | null {
+  return n !== null && Number.isFinite(n) && n >= 0 ? n : null;
+}
+
 /** Red above `red`, yellow above `yellow`, otherwise green. Higher values are worse. */
 function higherIsWorse(n: number, t: { red: number; yellow: number }): Status {
   return n > t.red ? 'red' : n > t.yellow ? 'yellow' : 'green';
@@ -57,7 +62,7 @@ function honeypot(r: XrayReport): Draft {
 }
 
 function liquidity(r: XrayReport): Draft {
-  const usd = r.liquidity.totalReserveUsd;
+  const usd = valid(r.liquidity.totalReserveUsd);
   if (usd === null) return unknown();
   const value = formatUsd(usd);
   const status = lowerIsWorse(usd, THRESHOLDS.liquidityUsd);
@@ -84,20 +89,20 @@ function age(r: XrayReport, now: Date): Draft {
 }
 
 function holders(r: XrayReport): Draft {
-  const pct = r.security.top10Pct;
+  const pct = valid(r.security.top10Pct);
   if (pct === null) return unknown();
   const value = formatPct(pct);
   const status = higherIsWorse(pct, THRESHOLDS.top10Pct);
   const sentence = {
-    red: `The top 10 wallets own ${value} of the supply, so a few could crash the price.`,
-    yellow: `The top 10 wallets own ${value} of the supply, which is fairly concentrated.`,
-    green: `The top 10 wallets own ${value} of the supply, so ownership is well spread out.`,
+    red: `The top 10 wallets hold ${value} of the supply; some may be exchanges or pools, not people.`,
+    yellow: `The top 10 wallets hold ${value} of the supply; some may be exchanges or pools, not people.`,
+    green: `The top 10 wallets hold ${value} of the supply; some may be exchanges or pools, not people.`,
   }[status as 'red' | 'yellow' | 'green'];
   return { status, sentence, value };
 }
 
 function dev(r: XrayReport): Draft {
-  const pct = r.security.developerHoldingPct;
+  const pct = valid(r.security.developerHoldingPct);
   if (pct === null) return unknown();
   const value = formatPct(pct);
   const status = higherIsWorse(pct, THRESHOLDS.devPct);
@@ -119,32 +124,36 @@ function pickWindow(r: XrayReport): { window: TxWindow | null; label: string } {
 
 function selling(r: XrayReport): Draft {
   const { window, label } = pickWindow(r);
-  if (window === null || window.buys + window.sells === 0) return unknown();
-  const { buys, sells } = window;
+  const buys = valid(window?.buys ?? null);
+  const sells = valid(window?.sells ?? null);
+  if (buys === null || sells === null || buys + sells === 0) return unknown();
   const ratio = sells / Math.max(buys, 1);
   const status = higherIsWorse(ratio, THRESHOLDS.sellRatio);
   const counts = `${sells} sells to ${buys} buys`;
   const sentence = {
     red: `In ${label} there were ${counts}, so people are dumping it.`,
     yellow: `In ${label} there were ${counts}, so sales are outpacing purchases.`,
-    green: `In ${label} there were ${counts}, so sales are not outpacing purchases.`,
+    green:
+      ratio > 1
+        ? `In ${label} there were ${counts}, slightly more sells than buys.`
+        : `In ${label} there were ${counts}, so sales are not outpacing purchases.`,
   }[status as 'red' | 'yellow' | 'green'];
   const value = ratio > 1 ? `${ratio.toFixed(1)}× more sells` : `${sells} sells / ${buys} buys`;
   return { status, sentence, value };
 }
 
 function locked(r: XrayReport): Draft {
-  const pct = r.liquidity.topPool?.lockedLiquidityPct ?? null;
+  const pct = valid(r.liquidity.topPool?.lockedLiquidityPct ?? null);
   if (pct === null) return unknown();
   const value = formatPct(pct);
   if (pct < THRESHOLDS.lockedPctYellowBelow) {
-    return { status: 'yellow', sentence: `Only ${value} of its liquidity is locked, so the creator could pull the rest out.`, value };
+    return { status: 'yellow', sentence: `Only ${value} of the main pool's liquidity is locked; the rest could be pulled out.`, value };
   }
-  return { status: 'green', sentence: `${value} of its liquidity is locked, so it cannot be pulled out quickly.`, value };
+  return { status: 'green', sentence: `${value} of the main pool's liquidity is locked, so that part can't be pulled out for now.`, value };
 }
 
 function trust(r: XrayReport): Draft {
-  const score = r.security.gtScore;
+  const score = valid(r.security.gtScore);
   if (score === null) return unknown();
   const shown = Math.round(score);
   const status = lowerIsWorse(score, THRESHOLDS.trust);
@@ -157,7 +166,7 @@ function trust(r: XrayReport): Draft {
 }
 
 function community(r: XrayReport): Draft {
-  const n = r.community.susReports;
+  const n = valid(r.community.susReports);
   if (n === null) return unknown();
   const value = plural(n, 'report');
   if (n > 0) return { status: 'yellow', sentence: `${value} flagged this token as suspicious.`, value };
@@ -180,7 +189,12 @@ const SPECS: Spec[] = [
   { id: 'community', title: 'Community reports', source: SRC_COMMUNITY, run: community },
 ];
 
-function headline(reds: number, yellows: number): string {
+/** Nothing bad found, but more than half the checks could not run. */
+const lacksData = (reds: number, yellows: number, unknowns: number, total: number): boolean =>
+  reds === 0 && yellows === 0 && unknowns * 2 > total;
+
+function headline(reds: number, yellows: number, unknowns: number, total: number): string {
+  if (lacksData(reds, yellows, unknowns, total)) return 'Not enough data';
   if (reds > 0) return plural(reds, 'red flag');
   if (yellows > 0) return plural(yellows, 'thing to watch', 'things to watch');
   return 'No red flags found';
@@ -188,6 +202,7 @@ function headline(reds: number, yellows: number): string {
 
 /** Counts of each non-empty category joined with " · "; says so plainly when everything is clean. */
 function subline(reds: number, yellows: number, unknowns: number, total: number): string {
+  if (lacksData(reds, yellows, unknowns, total)) return `We couldn't check ${unknowns} of ${total} things.`;
   const parts = [
     reds > 0 ? plural(reds, 'red flag') : null,
     yellows > 0 ? plural(yellows, 'thing to watch', 'things to watch') : null,
@@ -202,5 +217,5 @@ export function evaluate(report: XrayReport, now: Date): Verdict {
   const reds = count('red');
   const yellows = count('yellow');
   const unknowns = count('unknown');
-  return { reds, yellows, unknowns, headline: headline(reds, yellows), subline: subline(reds, yellows, unknowns, checks.length), checks };
+  return { reds, yellows, unknowns, headline: headline(reds, yellows, unknowns, checks.length), subline: subline(reds, yellows, unknowns, checks.length), checks };
 }

@@ -194,6 +194,108 @@ describe('evaluate: overall', () => {
   });
 });
 
+describe('not enough data', () => {
+  it('all unknown', () => {
+    const r = with_((r) => {
+      r.security = { ...r.security, mintAuthority: null, freezeAuthority: null, isHoneypot: null, gtScore: null, developerHoldingPct: null, top10Pct: null };
+      r.liquidity = { ...r.liquidity, totalReserveUsd: null, oldestPoolCreatedAt: null, topPool: null };
+      r.community.susReports = null;
+    });
+    const v = evaluate(r, NOW);
+    expect(v.unknowns).toBe(11);
+    expect(v.headline).toBe('Not enough data');
+    expect(v.subline).toBe("We couldn't check 11 of 11 things.");
+  });
+  it('6 unknown + 5 green', () => {
+    const r = with_((r) => {
+      r.security.mintAuthority = null;
+      r.security.freezeAuthority = null;
+      r.security.isHoneypot = null;
+      r.liquidity.totalReserveUsd = null;
+      r.liquidity.oldestPoolCreatedAt = null;
+      r.security.top10Pct = null;
+    });
+    const v = evaluate(r, NOW);
+    expect([v.unknowns, v.headline, v.subline]).toEqual([6, 'Not enough data', "We couldn't check 6 of 11 things."]);
+  });
+  it('5 unknown + 6 green keeps the normal headline', () => {
+    const r = with_((r) => {
+      r.security.mintAuthority = null;
+      r.security.freezeAuthority = null;
+      r.security.isHoneypot = null;
+      r.liquidity.totalReserveUsd = null;
+      r.liquidity.oldestPoolCreatedAt = null;
+    });
+    const v = evaluate(r, NOW);
+    expect([v.unknowns, v.headline]).toEqual([5, 'No red flags found']);
+  });
+  it('7 unknown + 1 yellow keeps the yellow headline', () => {
+    const r = with_((r) => {
+      r.security.mintAuthority = null;
+      r.security.freezeAuthority = null;
+      r.security.isHoneypot = null;
+      r.liquidity.totalReserveUsd = null;
+      r.liquidity.oldestPoolCreatedAt = null;
+      r.security.top10Pct = null;
+      r.security.developerHoldingPct = null;
+      r.community.susReports = 1;
+    });
+    const v = evaluate(r, NOW);
+    expect([v.unknowns, v.yellows, v.headline]).toEqual([7, 1, '1 thing to watch']);
+  });
+});
+
+describe('bad numbers are never graded', () => {
+  const cases: Array<[CheckId, (r: XrayReport, v: number) => void]> = [
+    ['liquidity', (r, v) => (r.liquidity.totalReserveUsd = v)],
+    ['holders', (r, v) => (r.security.top10Pct = v)],
+    ['dev', (r, v) => (r.security.developerHoldingPct = v)],
+    ['locked', (r, v) => (r.liquidity.topPool!.lockedLiquidityPct = v)],
+    ['trust', (r, v) => (r.security.gtScore = v)],
+    ['community', (r, v) => (r.community.susReports = v)],
+    ['selling', (r, v) => (r.liquidity.topPool!.h1 = { buys: v, sells: 50 })],
+    ['selling', (r, v) => (r.liquidity.topPool!.h1 = { buys: 50, sells: v })],
+  ];
+  it.each(cases.flatMap(([id, set]) => [NaN, Infinity, -Infinity, -1].map((v) => [id, set, v] as const)))(
+    '%# %s is unknown',
+    (id, set, v) => {
+      const r = with_((r) => {
+        set(r, v);
+        // selling falls back to h24 when h1 is thin; make h24 unusable too
+        r.liquidity.topPool!.h24 = null;
+      });
+      expect(get(r, id)).toMatchObject({ status: 'unknown', sentence: UNKNOWN, value: '—' });
+    },
+  );
+});
+
+describe('copy stays true to the numbers', () => {
+  it('selling 150/100 does not claim sales are not ahead', () => {
+    const c = get(with_((r) => (r.liquidity.topPool!.h1 = { buys: 100, sells: 150 })), 'selling');
+    expect(c.status).toBe('green');
+    expect(c.sentence).toBe('In the last hour there were 150 sells to 100 buys, slightly more sells than buys.');
+  });
+  it('selling with fewer sells keeps the calm wording', () => {
+    const c = get(baseReport(), 'selling');
+    expect(c.sentence).toContain('not outpacing');
+  });
+  it('locked sentences name the main pool and do not overpromise', () => {
+    const g = get(baseReport(), 'locked');
+    expect(g.sentence).toBe("95.0% of the main pool's liquidity is locked, so that part can't be pulled out for now.");
+    const y = get(with_((r) => (r.liquidity.topPool!.lockedLiquidityPct = 20)), 'locked');
+    expect(y.sentence).toBe("Only 20.0% of the main pool's liquidity is locked; the rest could be pulled out.");
+  });
+  it('holders sentence carries the exchange/pool caveat at every level', () => {
+    for (const n of [20, 40, 72.3]) {
+      const c = get(with_((r) => (r.security.top10Pct = n)), 'holders');
+      expect(c.sentence).toContain('some may be exchanges or pools, not people');
+    }
+    expect(get(with_((r) => (r.security.top10Pct = 72.3)), 'holders').sentence).toBe(
+      'The top 10 wallets hold 72.3% of the supply; some may be exchanges or pools, not people.',
+    );
+  });
+});
+
 describe('mint / freeze', () => {
   it.each(['some-key', 'yes'])('present authority %s is red', (key) => {
     const r = with_((r) => (r.security.mintAuthority = key));
