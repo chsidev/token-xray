@@ -40,6 +40,7 @@
       "expo-status-bar",
       "expo-font",
       "./plugins/with-short-cmake-object-paths",
+      "./plugins/with-release-keep-rules",
       "expo-image",
       [
         "expo-share-intent",
