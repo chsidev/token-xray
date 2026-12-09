@@ -185,7 +185,9 @@ async function assemble(
   let locked: number | null = null;
   if (detail.status === 'rejected') partial.push('pool');
   else if (detail.value) locked = mapPoolDetail(detail.value);
+  if (needsToken && tokenRes.status === 'rejected') partial.push('token');
   const fallback = tokenRes.status === 'fulfilled' && tokenRes.value ? mapToken(tokenRes.value) : null;
+  const short = `${mint.slice(0, 4)}…${mint.slice(-4)}`;
 
   return {
     address: mint,
@@ -193,8 +195,8 @@ async function assemble(
     fetchedAt: now.toISOString(),
     partial,
     token: {
-      name: infoMapped.name ?? fallback?.name ?? 'Unknown token',
-      symbol: infoMapped.symbol ?? fallback?.symbol ?? mint.slice(0, 4),
+      name: infoMapped.name ?? fallback?.name ?? short,
+      symbol: infoMapped.symbol ?? fallback?.symbol ?? short,
       imageUrl: infoMapped.imageUrl ?? fallback?.imageUrl ?? null,
       priceUsd: priceMapped.priceUsd,
       change24hPct: priceMapped.change24hPct,
@@ -211,14 +213,21 @@ async function assemble(
   };
 }
 
-/** Null when the address is neither a token nor a pool. Throws UpstreamError when upstream is down. */
+/**
+ * The token counts as existing when info succeeded, the pools call answered 200, or price has a value.
+ * Null when the address is neither a token nor a pool. Throws UpstreamError when no section succeeded
+ * and the pool route did not resolve, because then we cannot tell whether the token exists.
+ */
 export async function buildReport(env: Env, address: string, now: Date): Promise<XrayReport | null> {
   const session = newSession(env);
   const wave = await firstWave(env, session, address);
-  const info = wave[0];
-  if (info.status === 'fulfilled') return assemble(env, session, address, now, 'token', wave);
+  const [info, pools, price] = wave;
+  const priced = price.status === 'fulfilled' && mapPrice(price.value, address).priceUsd !== null;
+  if (info.status === 'fulfilled' || pools.status === 'fulfilled' || priced) {
+    return assemble(env, session, address, now, 'token', wave);
+  }
 
-  // `info` failed: the address may be a pool. Try that before giving up.
+  // Nothing answered for this address as a token: it may be a pool.
   let poolFailure: unknown;
   try {
     const pool = await cgGet(env, `${NET}/pools/${address}?include=base_token`, { session });
@@ -228,8 +237,12 @@ export async function buildReport(env: Env, address: string, now: Date): Promise
   } catch (e) {
     poolFailure = e;
   }
-  if (isNotFound(info.reason) && isNotFound(poolFailure)) return null;
-  throw toUpstream(isNotFound(info.reason) ? poolFailure : info.reason);
+  const missing = [info, pools, price].every(
+    (r) => r.status === 'fulfilled' || isNotFound(r.reason),
+  );
+  if (missing && isNotFound(poolFailure)) return null;
+  const cause = [info, pools, price].find((r) => r.status === 'rejected' && !isNotFound(r.reason));
+  throw toUpstream(cause?.status === 'rejected' ? cause.reason : poolFailure);
 }
 
 // ---- snapshots ----

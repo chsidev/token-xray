@@ -168,6 +168,46 @@ describe('buildReport', () => {
     );
   });
 
+  it('returns a partial report when info returns 500 but pools answer', async () => {
+    stubFetch({ info: () => json({}, 500) });
+    const r = await buildReport({}, BONK, NOW);
+    expect(r!.resolvedFrom).toBe('token');
+    expect(r!.partial).toContain('info');
+    expect(r!.security.mintAuthority).toBeNull();
+    expect(r!.liquidity.poolCount).toBe(3);
+    expect(r!.token.name).toBe('Bonk');
+  });
+
+  it('returns a partial report when info times out but pools answer', async () => {
+    stubFetch({
+      info: () => {
+        throw new DOMException('timed out', 'TimeoutError');
+      },
+    });
+    const r = await buildReport({}, BONK, NOW);
+    expect(r!.partial).toContain('info');
+    expect(r!.security.mintAuthority).toBeNull();
+    expect(r!.liquidity.totalReserveUsd).toBeGreaterThan(0);
+  });
+
+  it('uses a shortened address and marks token partial when no name source answers', async () => {
+    stubFetch({ info: () => json({}, 500), token: () => json({}, 500) });
+    const r = await buildReport({}, USDC, NOW);
+    expect(r!.partial).toEqual(expect.arrayContaining(['info', 'token']));
+    expect(r!.token.name).toBe('EPjF…Dt1v');
+    expect(r!.token.imageUrl).toBeNull();
+  });
+
+  it('throws UpstreamError when nothing answers and the pool route fails', async () => {
+    stubFetch({
+      info: () => json({}, 500),
+      pools: () => json({}, 500),
+      price: () => json({}, 500),
+      resolve: () => json({}, 500),
+    });
+    await expect(buildReport({}, BONK, NOW)).rejects.toBeInstanceOf(UpstreamError);
+  });
+
   it('falls back to a pool when info fails non-404 and the address is a pool', async () => {
     stubFetch({ info: (id) => (id === POOL ? json({}, 500) : json(fx('bonk-info'))) });
     const r = await buildReport({}, POOL, NOW);
