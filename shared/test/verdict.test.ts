@@ -1,0 +1,381 @@
+import { describe, expect, it } from 'vitest';
+import { evaluate, type Check, type CheckId, type XrayReport } from '../src';
+
+const NOW = new Date('2026-12-09T12:00:00Z');
+const H = 3600_000;
+const D = 24 * H;
+const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+
+function baseReport(): XrayReport {
+  return {
+    address: 'TokenAddr',
+    resolvedFrom: 'token',
+    fetchedAt: NOW.toISOString(),
+    partial: [],
+    token: { name: 'Bonk', symbol: 'BONK', imageUrl: null, priceUsd: 0.00002, change24hPct: 1, coingeckoCoinId: null },
+    security: {
+      mintAuthority: 'no',
+      freezeAuthority: 'no',
+      isHoneypot: false,
+      gtScore: 90,
+      gtVerified: false,
+      developerHoldingPct: 1,
+      top10Pct: 20,
+      holdersCount: 5000,
+    },
+    liquidity: {
+      totalReserveUsd: 600_000,
+      oldestPoolCreatedAt: ago(90 * D),
+      poolCount: 3,
+      topPool: {
+        address: 'Pool',
+        dex: 'raydium',
+        reserveUsd: 500_000,
+        lockedLiquidityPct: 95,
+        h1: { buys: 100, sells: 80 },
+        h24: { buys: 1000, sells: 900 },
+      },
+    },
+    community: { susReports: 0 },
+  };
+}
+
+function with_(f: (r: XrayReport) => void): XrayReport {
+  const r = baseReport();
+  f(r);
+  return r;
+}
+
+const get = (r: XrayReport, id: CheckId): Check => {
+  const c = evaluate(r, NOW).checks.find((x) => x.id === id);
+  if (!c) throw new Error(`missing ${id}`);
+  return c;
+};
+
+const ISSUER = 'The issuer can freeze or create tokens. This is normal for company-issued tokens like USDC.';
+const UNKNOWN = "We couldn't check this.";
+
+describe('evaluate: overall', () => {
+  it('all green', () => {
+    const v = evaluate(baseReport(), NOW);
+    expect(v.headline).toBe('No red flags found');
+    expect(v.subline).toBe('All 11 checks found nothing worrying');
+    expect(v.reds).toBe(0);
+    expect(v.yellows).toBe(0);
+    expect(v.unknowns).toBe(0);
+    expect(v.checks.every((c) => c.status === 'green')).toBe(true);
+  });
+  it('orders checks and titles as specified', () => {
+    const v = evaluate(baseReport(), NOW);
+    expect(v.checks.map((c) => [c.id, c.title])).toEqual([
+      ['mint', 'Can the creator print more?'],
+      ['freeze', 'Can the creator freeze your tokens?'],
+      ['honeypot', 'Can you sell it?'],
+      ['liquidity', 'Is there real money behind it?'],
+      ['age', 'How old is it?'],
+      ['holders', 'Do a few wallets own most of it?'],
+      ['dev', 'Does the creator hold a lot?'],
+      ['selling', 'Are people dumping it?'],
+      ['locked', 'Is the liquidity locked?'],
+      ['trust', 'GeckoTerminal trust score'],
+      ['community', 'Community reports'],
+    ]);
+  });
+  it('sources', () => {
+    const src = Object.fromEntries(evaluate(baseReport(), NOW).checks.map((c) => [c.id, c.source]));
+    for (const id of ['mint', 'freeze', 'honeypot', 'holders', 'dev', 'trust']) expect(src[id]).toBe('GeckoTerminal token info');
+    for (const id of ['liquidity', 'age', 'selling', 'locked']) expect(src[id]).toBe('GeckoTerminal pools');
+    expect(src.community).toBe('GeckoTerminal community');
+  });
+  it('headlines', () => {
+    const three = with_((r) => {
+      r.security.mintAuthority = 'yes';
+      r.security.freezeAuthority = 'yes';
+      r.liquidity.totalReserveUsd = 100;
+    });
+    expect(evaluate(three, NOW).headline).toBe('3 red flags');
+    const one = with_((r) => (r.liquidity.totalReserveUsd = 100));
+    expect(evaluate(one, NOW).headline).toBe('1 red flag');
+    const two = with_((r) => {
+      r.liquidity.totalReserveUsd = 20_000;
+      r.community.susReports = 2;
+    });
+    const v = evaluate(two, NOW);
+    expect(v.headline).toBe('2 things to watch');
+    expect(v.subline).toBe('2 things to watch');
+    const oneY = with_((r) => (r.community.susReports = 1));
+    expect(evaluate(oneY, NOW).headline).toBe('1 thing to watch');
+  });
+  it('subline lists reds, yellows and unknowns', () => {
+    const r = with_((r) => {
+      r.liquidity.totalReserveUsd = 100;
+      r.community.susReports = 1;
+      r.security.gtScore = null;
+      r.security.developerHoldingPct = null;
+    });
+    expect(evaluate(r, NOW).subline).toBe('1 red flag · 1 thing to watch · 2 we couldn\'t check');
+    const u = with_((r) => {
+      r.community.susReports = 1;
+      r.security.gtScore = null;
+    });
+    expect(evaluate(u, NOW).subline).toBe("1 thing to watch · 1 we couldn't check");
+  });
+  it('unknown never counts as green', () => {
+    const r = with_((r) => (r.security.gtScore = null));
+    const v = evaluate(r, NOW);
+    expect(v.unknowns).toBe(1);
+    expect(v.headline).toBe('No red flags found');
+    expect(v.subline).toBe("1 we couldn't check");
+  });
+  it('USDC: issuer-style token has no reds', () => {
+    const r = with_((r) => {
+      r.token.coingeckoCoinId = 'usd-coin';
+      r.security = { ...r.security, gtVerified: true, gtScore: 79.2, mintAuthority: 'yes', freezeAuthority: 'yes', top10Pct: 43.57 };
+    });
+    const v = evaluate(r, NOW);
+    expect(v.reds).toBe(0);
+    expect(get(r, 'mint').status).toBe('yellow');
+    expect(get(r, 'freeze').status).toBe('yellow');
+    expect(get(r, 'holders').status).toBe('yellow');
+    expect(v.headline).toBe('3 things to watch');
+  });
+  it('every sentence is plain, short and free of "safe"/"buy"', () => {
+    const reports = [
+      baseReport(),
+      with_((r) => {
+        r.security.mintAuthority = 'yes';
+        r.security.freezeAuthority = 'yes';
+        r.security.isHoneypot = true;
+        r.security.gtScore = 10;
+        r.security.developerHoldingPct = 99.99;
+        r.security.top10Pct = 99.99;
+        r.liquidity.totalReserveUsd = 999_999_999_999;
+        r.liquidity.oldestPoolCreatedAt = ago(1000);
+        r.liquidity.topPool!.lockedLiquidityPct = 0;
+        r.liquidity.topPool!.h1 = { buys: 1_000_000, sells: 9_999_999 };
+        r.community.susReports = 12345;
+      }),
+      with_((r) => {
+        r.token.coingeckoCoinId = 'usd-coin';
+        r.security.gtVerified = true;
+        r.security.mintAuthority = 'yes';
+        r.security.freezeAuthority = 'yes';
+        r.security.gtScore = 50;
+        r.security.top10Pct = 40;
+        r.security.developerHoldingPct = 5;
+        r.liquidity.totalReserveUsd = 20_000;
+        r.liquidity.oldestPoolCreatedAt = ago(3 * D);
+        r.liquidity.topPool!.lockedLiquidityPct = 20;
+        r.liquidity.topPool!.h1 = { buys: 40, sells: 50 };
+        r.community.susReports = 1;
+      }),
+      with_((r) => {
+        r.security = { ...r.security, mintAuthority: null, freezeAuthority: null, isHoneypot: 'unknown', gtScore: null, developerHoldingPct: null, top10Pct: null };
+        r.liquidity.totalReserveUsd = null;
+        r.liquidity.oldestPoolCreatedAt = null;
+        r.liquidity.topPool = null;
+        r.community.susReports = null;
+      }),
+    ];
+    for (const r of reports) {
+      const v = evaluate(r, NOW);
+      for (const text of [v.headline, v.subline, ...v.checks.flatMap((c) => [c.sentence, c.title, c.value])]) {
+        expect(text.length).toBeLessThanOrEqual(120);
+        expect(text).not.toMatch(/\b(safe|safely|buy|buying)\b/i);
+      }
+      for (const c of v.checks) {
+        expect(c.sentence.length).toBeGreaterThan(0);
+        if (c.status === 'unknown') {
+          expect(c.sentence).toBe(UNKNOWN);
+          expect(c.value).toBe('—');
+        }
+      }
+    }
+  });
+});
+
+describe('mint / freeze', () => {
+  it.each(['some-key', 'yes'])('present authority %s is red', (key) => {
+    const r = with_((r) => (r.security.mintAuthority = key));
+    expect(get(r, 'mint').status).toBe('red');
+    expect(get(r, 'mint').value).toBe('Enabled');
+  });
+  it("'no' is revoked and green", () => {
+    expect(get(baseReport(), 'mint')).toMatchObject({ status: 'green', value: 'Revoked' });
+    expect(get(baseReport(), 'freeze')).toMatchObject({ status: 'green', value: 'Revoked' });
+  });
+  it('issuer rule gives yellow with the exact copy', () => {
+    const r = with_((r) => {
+      r.security.mintAuthority = 'some-key';
+      r.security.freezeAuthority = 'yes';
+      r.token.coingeckoCoinId = 'usd-coin';
+      r.security.gtVerified = true;
+    });
+    expect(get(r, 'mint')).toMatchObject({ status: 'yellow', sentence: ISSUER });
+    expect(get(r, 'freeze')).toMatchObject({ status: 'yellow', sentence: ISSUER });
+  });
+  it('issuer rule also accepts a gtScore of 80+', () => {
+    const r = with_((r) => {
+      r.security.mintAuthority = 'yes';
+      r.token.coingeckoCoinId = 'x';
+      r.security.gtScore = 80;
+    });
+    expect(get(r, 'mint').status).toBe('yellow');
+  });
+  it('coin id but score 79 and unverified stays red', () => {
+    const r = with_((r) => {
+      r.security.mintAuthority = 'some-key';
+      r.token.coingeckoCoinId = 'usd-coin';
+      r.security.gtScore = 79;
+      r.security.gtVerified = false;
+    });
+    expect(get(r, 'mint').status).toBe('red');
+  });
+  it('verified but no coin id stays red', () => {
+    const r = with_((r) => {
+      r.security.mintAuthority = 'yes';
+      r.security.gtVerified = true;
+    });
+    expect(get(r, 'mint').status).toBe('red');
+  });
+  it('null is unknown, not green', () => {
+    const r = with_((r) => {
+      r.security.mintAuthority = null;
+      r.security.freezeAuthority = null;
+    });
+    expect(get(r, 'mint')).toMatchObject({ status: 'unknown', sentence: UNKNOWN, value: '—' });
+    expect(get(r, 'freeze').status).toBe('unknown');
+    expect(evaluate(r, NOW).unknowns).toBe(2);
+  });
+  it('empty string is unknown', () => {
+    expect(get(with_((r) => (r.security.mintAuthority = '')), 'mint').status).toBe('unknown');
+  });
+});
+
+describe('honeypot', () => {
+  it.each([
+    [true, 'red'],
+    [false, 'green'],
+    ['unknown', 'unknown'],
+    [null, 'unknown'],
+  ] as const)('%s -> %s', (v, status) => {
+    expect(get(with_((r) => (r.security.isHoneypot = v)), 'honeypot').status).toBe(status);
+  });
+});
+
+describe('liquidity', () => {
+  it.each([
+    [9_999, 'red'],
+    [10_000, 'yellow'],
+    [49_999, 'yellow'],
+    [50_000, 'green'],
+  ] as const)('%d -> %s', (n, status) => {
+    expect(get(with_((r) => (r.liquidity.totalReserveUsd = n)), 'liquidity').status).toBe(status);
+  });
+  it('null is unknown', () => {
+    expect(get(with_((r) => (r.liquidity.totalReserveUsd = null)), 'liquidity')).toMatchObject({ status: 'unknown', value: '—' });
+  });
+  it('includes the number', () => {
+    const c = get(with_((r) => (r.liquidity.totalReserveUsd = 6200)), 'liquidity');
+    expect(c.sentence).toBe('Only $6,200 is in its trading pools, so a few sellers can crash the price.');
+    expect(c.value).toBe('$6,200');
+  });
+});
+
+describe('age', () => {
+  it('23 h red, 6 d yellow, 90 d green', () => {
+    expect(get(with_((r) => (r.liquidity.oldestPoolCreatedAt = ago(23 * H))), 'age').status).toBe('red');
+    expect(get(with_((r) => (r.liquidity.oldestPoolCreatedAt = ago(24 * H))), 'age').status).toBe('yellow');
+    expect(get(with_((r) => (r.liquidity.oldestPoolCreatedAt = ago(6 * D))), 'age').status).toBe('yellow');
+    expect(get(with_((r) => (r.liquidity.oldestPoolCreatedAt = ago(7 * D))), 'age').status).toBe('green');
+    expect(get(baseReport(), 'age').value).toBe('3 months');
+  });
+  it('extreme: seconds old is red and readable', () => {
+    const c = get(with_((r) => (r.liquidity.oldestPoolCreatedAt = ago(30_000))), 'age');
+    expect(c.status).toBe('red');
+    expect(c.value).toBe('just now');
+  });
+  it('null, future or unparsable dates are unknown', () => {
+    for (const v of [null, 'garbage', new Date(NOW.getTime() + D).toISOString()]) {
+      expect(get(with_((r) => (r.liquidity.oldestPoolCreatedAt = v)), 'age')).toMatchObject({ status: 'unknown', value: '—' });
+    }
+  });
+});
+
+describe('holders / dev', () => {
+  it('top10 thresholds', () => {
+    const s = (n: number) => get(with_((r) => (r.security.top10Pct = n)), 'holders').status;
+    expect([s(51), s(50), s(31), s(30)]).toEqual(['red', 'yellow', 'yellow', 'green']);
+    expect(get(with_((r) => (r.security.top10Pct = 43.572)), 'holders').value).toBe('43.6%');
+    expect(get(with_((r) => (r.security.top10Pct = null)), 'holders').status).toBe('unknown');
+  });
+  it('dev thresholds', () => {
+    const s = (n: number) => get(with_((r) => (r.security.developerHoldingPct = n)), 'dev').status;
+    expect([s(10.1), s(10), s(3.1), s(3)]).toEqual(['red', 'yellow', 'yellow', 'green']);
+    expect(get(with_((r) => (r.security.developerHoldingPct = null)), 'dev').status).toBe('unknown');
+  });
+});
+
+describe('selling', () => {
+  const sell = (h1: { buys: number; sells: number } | null, h24: { buys: number; sells: number } | null) =>
+    get(with_((r) => {
+      r.liquidity.topPool!.h1 = h1;
+      r.liquidity.topPool!.h24 = h24;
+    }), 'selling');
+  it('h1 301/100 is red', () => {
+    expect(sell({ buys: 100, sells: 301 }, null)).toMatchObject({ status: 'red', value: '3.0× more sells' });
+  });
+  it('ratio boundaries', () => {
+    expect(sell({ buys: 100, sells: 300 }, null).status).toBe('yellow');
+    expect(sell({ buys: 100, sells: 151 }, null).status).toBe('yellow');
+    expect(sell({ buys: 100, sells: 150 }, null).status).toBe('green');
+  });
+  it('falls back to h24 when h1 has under 20 trades', () => {
+    const c = sell({ buys: 5, sells: 10 }, { buys: 100, sells: 400 });
+    expect(c.status).toBe('red');
+    expect(c.sentence).toContain('24 hours');
+  });
+  it('uses h1 at exactly 20 trades', () => {
+    expect(sell({ buys: 10, sells: 10 }, { buys: 100, sells: 900 }).status).toBe('green');
+  });
+  it('thin h1 with no h24 is unknown', () => {
+    expect(sell({ buys: 5, sells: 10 }, null).status).toBe('unknown');
+  });
+  it('null h1 uses h24', () => {
+    expect(sell(null, { buys: 100, sells: 400 }).status).toBe('red');
+  });
+  it('empty window or no pool is unknown', () => {
+    expect(sell({ buys: 0, sells: 0 }, { buys: 0, sells: 0 })).toMatchObject({ status: 'unknown', value: '—' });
+    expect(get(with_((r) => (r.liquidity.topPool = null)), 'selling').status).toBe('unknown');
+  });
+  it('zero buys does not divide by zero', () => {
+    expect(sell({ buys: 0, sells: 25 }, null).status).toBe('red');
+  });
+  it('shows counts when sells do not exceed buys', () => {
+    expect(sell({ buys: 80, sells: 50 }, null).value).toBe('50 sells / 80 buys');
+  });
+});
+
+describe('locked / trust / community', () => {
+  it('locked', () => {
+    const s = (n: number | null) => get(with_((r) => (r.liquidity.topPool!.lockedLiquidityPct = n)), 'locked');
+    expect(s(49.9).status).toBe('yellow');
+    expect(s(50).status).toBe('green');
+    expect(s(null)).toMatchObject({ status: 'unknown', value: '—' });
+    expect(get(with_((r) => (r.liquidity.topPool = null)), 'locked').status).toBe('unknown');
+    expect(s(95).value).toBe('95.0%');
+  });
+  it('trust', () => {
+    const s = (n: number | null) => get(with_((r) => (r.security.gtScore = n)), 'trust');
+    expect([s(29).status, s(30).status, s(59).status, s(60).status]).toEqual(['red', 'yellow', 'yellow', 'green']);
+    expect(s(56).value).toBe('56 / 100');
+    expect(s(null).status).toBe('unknown');
+  });
+  it('community', () => {
+    const s = (n: number | null) => get(with_((r) => (r.community.susReports = n)), 'community');
+    expect(s(0)).toMatchObject({ status: 'green', value: '0 reports' });
+    expect(s(1)).toMatchObject({ status: 'yellow', value: '1 report' });
+    expect(s(2)).toMatchObject({ status: 'yellow', value: '2 reports' });
+    expect(s(null).status).toBe('unknown');
+  });
+});

@@ -1,0 +1,206 @@
+import { ageSeconds, formatAge, formatPct, formatUsd, plural } from './format';
+import { THRESHOLDS } from './thresholds';
+import type { Check, CheckId, Status, TxWindow, Verdict, XrayReport } from './types';
+
+const UNKNOWN_SENTENCE = "We couldn't check this.";
+const ISSUER_SENTENCE = 'The issuer can freeze or create tokens. This is normal for company-issued tokens like USDC.';
+
+const SRC_TOKEN = 'GeckoTerminal token info';
+const SRC_POOLS = 'GeckoTerminal pools';
+const SRC_COMMUNITY = 'GeckoTerminal community';
+
+type Draft = { status: Status; sentence: string; value: string };
+
+const unknown = (): Draft => ({ status: 'unknown', sentence: UNKNOWN_SENTENCE, value: '—' });
+
+/** Red above `red`, yellow above `yellow`, otherwise green. Higher values are worse. */
+function higherIsWorse(n: number, t: { red: number; yellow: number }): Status {
+  return n > t.red ? 'red' : n > t.yellow ? 'yellow' : 'green';
+}
+
+/** Red below `red`, yellow below `yellow`, otherwise green. Lower values are worse. */
+function lowerIsWorse(n: number, t: { red: number; yellow: number }): Status {
+  return n < t.red ? 'red' : n < t.yellow ? 'yellow' : 'green';
+}
+
+function isIssuerStyle(r: XrayReport): boolean {
+  return r.token.coingeckoCoinId !== null && (r.security.gtVerified === true || (r.security.gtScore ?? 0) >= THRESHOLDS.issuerMinGtScore);
+}
+
+/** CoinGecko's raw authority value: 'no' = revoked; any other non-empty string = still present. */
+function authorityCheck(raw: string | null, r: XrayReport, copy: { green: string; red: string }): Draft {
+  if (raw === null || raw === '') return unknown();
+  if (raw === 'no') return { status: 'green', sentence: copy.green, value: 'Revoked' };
+  if (isIssuerStyle(r)) return { status: 'yellow', sentence: ISSUER_SENTENCE, value: 'Enabled' };
+  return { status: 'red', sentence: copy.red, value: 'Enabled' };
+}
+
+function mint(r: XrayReport): Draft {
+  return authorityCheck(r.security.mintAuthority, r, {
+    green: 'Nobody can create more of this token, so your share cannot be diluted.',
+    red: 'The creator can still create more tokens, which would water down yours.',
+  });
+}
+
+function freeze(r: XrayReport): Draft {
+  return authorityCheck(r.security.freezeAuthority, r, {
+    green: 'Nobody can freeze your tokens.',
+    red: 'The creator can freeze your tokens so you cannot move or sell them.',
+  });
+}
+
+function honeypot(r: XrayReport): Draft {
+  const v = r.security.isHoneypot;
+  if (v === true) return { status: 'red', sentence: 'Tests show people may be unable to sell this token at all.', value: 'Blocked' };
+  if (v === false) return { status: 'green', sentence: 'Tests found nothing stopping people from selling this token.', value: 'Can sell' };
+  return unknown();
+}
+
+function liquidity(r: XrayReport): Draft {
+  const usd = r.liquidity.totalReserveUsd;
+  if (usd === null) return unknown();
+  const value = formatUsd(usd);
+  const status = lowerIsWorse(usd, THRESHOLDS.liquidityUsd);
+  const sentence = {
+    red: `Only ${value} is in its trading pools, so a few sellers can crash the price.`,
+    yellow: `Only ${value} is in its trading pools, so big trades can move the price a lot.`,
+    green: `${value} is in its trading pools, enough for everyday trades.`,
+  }[status as 'red' | 'yellow' | 'green'];
+  return { status, sentence, value };
+}
+
+function age(r: XrayReport, now: Date): Draft {
+  const seconds = ageSeconds(r.liquidity.oldestPoolCreatedAt, now);
+  if (seconds === null) return unknown();
+  const value = formatAge(r.liquidity.oldestPoolCreatedAt, now);
+  const hours = seconds / 3600;
+  const status = lowerIsWorse(hours, THRESHOLDS.ageHours);
+  const sentence = {
+    red: `Its main trading pool is only ${value} old, and brand-new tokens are the riskiest.`,
+    yellow: `Its main trading pool is only ${value} old, so it has little track record.`,
+    green: `Its main trading pool is ${value} old.`,
+  }[status as 'red' | 'yellow' | 'green'];
+  return { status, sentence: value === 'just now' ? 'Its main trading pool was created just now, and brand-new tokens are the riskiest.' : sentence, value };
+}
+
+function holders(r: XrayReport): Draft {
+  const pct = r.security.top10Pct;
+  if (pct === null) return unknown();
+  const value = formatPct(pct);
+  const status = higherIsWorse(pct, THRESHOLDS.top10Pct);
+  const sentence = {
+    red: `The top 10 wallets own ${value} of the supply, so a few could crash the price.`,
+    yellow: `The top 10 wallets own ${value} of the supply, which is fairly concentrated.`,
+    green: `The top 10 wallets own ${value} of the supply, so ownership is well spread out.`,
+  }[status as 'red' | 'yellow' | 'green'];
+  return { status, sentence, value };
+}
+
+function dev(r: XrayReport): Draft {
+  const pct = r.security.developerHoldingPct;
+  if (pct === null) return unknown();
+  const value = formatPct(pct);
+  const status = higherIsWorse(pct, THRESHOLDS.devPct);
+  const sentence = {
+    red: `The creator holds ${value} of the supply and could sell it all at once.`,
+    yellow: `The creator holds ${value} of the supply, which is worth keeping an eye on.`,
+    green: `The creator holds only ${value} of the supply.`,
+  }[status as 'red' | 'yellow' | 'green'];
+  return { status, sentence, value };
+}
+
+/** Last hour, unless it is too quiet to read; then the last 24 hours. */
+function pickWindow(r: XrayReport): { window: TxWindow | null; label: string } {
+  const pool = r.liquidity.topPool;
+  const h1 = pool?.h1 ?? null;
+  if (h1 !== null && h1.buys + h1.sells >= THRESHOLDS.minHourlyTrades) return { window: h1, label: 'the last hour' };
+  return { window: pool?.h24 ?? null, label: 'the last 24 hours' };
+}
+
+function selling(r: XrayReport): Draft {
+  const { window, label } = pickWindow(r);
+  if (window === null || window.buys + window.sells === 0) return unknown();
+  const { buys, sells } = window;
+  const ratio = sells / Math.max(buys, 1);
+  const status = higherIsWorse(ratio, THRESHOLDS.sellRatio);
+  const counts = `${sells} sells to ${buys} buys`;
+  const sentence = {
+    red: `In ${label} there were ${counts}, so people are dumping it.`,
+    yellow: `In ${label} there were ${counts}, so sales are outpacing purchases.`,
+    green: `In ${label} there were ${counts}, so sales are not outpacing purchases.`,
+  }[status as 'red' | 'yellow' | 'green'];
+  const value = ratio > 1 ? `${ratio.toFixed(1)}× more sells` : `${sells} sells / ${buys} buys`;
+  return { status, sentence, value };
+}
+
+function locked(r: XrayReport): Draft {
+  const pct = r.liquidity.topPool?.lockedLiquidityPct ?? null;
+  if (pct === null) return unknown();
+  const value = formatPct(pct);
+  if (pct < THRESHOLDS.lockedPctYellowBelow) {
+    return { status: 'yellow', sentence: `Only ${value} of its liquidity is locked, so the creator could pull the rest out.`, value };
+  }
+  return { status: 'green', sentence: `${value} of its liquidity is locked, so it cannot be pulled out quickly.`, value };
+}
+
+function trust(r: XrayReport): Draft {
+  const score = r.security.gtScore;
+  if (score === null) return unknown();
+  const shown = Math.round(score);
+  const status = lowerIsWorse(score, THRESHOLDS.trust);
+  const sentence = {
+    red: `GeckoTerminal rates it ${shown} out of 100, which is a low trust score.`,
+    yellow: `GeckoTerminal rates it ${shown} out of 100, which is a middling trust score.`,
+    green: `GeckoTerminal rates it ${shown} out of 100, which is a good trust score.`,
+  }[status as 'red' | 'yellow' | 'green'];
+  return { status, sentence, value: `${shown} / 100` };
+}
+
+function community(r: XrayReport): Draft {
+  const n = r.community.susReports;
+  if (n === null) return unknown();
+  const value = plural(n, 'report');
+  if (n > 0) return { status: 'yellow', sentence: `${value} flagged this token as suspicious.`, value };
+  return { status: 'green', sentence: 'Nobody has reported this token as suspicious.', value };
+}
+
+type Spec = { id: CheckId; title: string; source: string; run: (r: XrayReport, now: Date) => Draft };
+
+const SPECS: Spec[] = [
+  { id: 'mint', title: 'Can the creator print more?', source: SRC_TOKEN, run: mint },
+  { id: 'freeze', title: 'Can the creator freeze your tokens?', source: SRC_TOKEN, run: freeze },
+  { id: 'honeypot', title: 'Can you sell it?', source: SRC_TOKEN, run: honeypot },
+  { id: 'liquidity', title: 'Is there real money behind it?', source: SRC_POOLS, run: liquidity },
+  { id: 'age', title: 'How old is it?', source: SRC_POOLS, run: age },
+  { id: 'holders', title: 'Do a few wallets own most of it?', source: SRC_TOKEN, run: holders },
+  { id: 'dev', title: 'Does the creator hold a lot?', source: SRC_TOKEN, run: dev },
+  { id: 'selling', title: 'Are people dumping it?', source: SRC_POOLS, run: selling },
+  { id: 'locked', title: 'Is the liquidity locked?', source: SRC_POOLS, run: locked },
+  { id: 'trust', title: 'GeckoTerminal trust score', source: SRC_TOKEN, run: trust },
+  { id: 'community', title: 'Community reports', source: SRC_COMMUNITY, run: community },
+];
+
+function headline(reds: number, yellows: number): string {
+  if (reds > 0) return plural(reds, 'red flag');
+  if (yellows > 0) return plural(yellows, 'thing to watch', 'things to watch');
+  return 'No red flags found';
+}
+
+/** Counts of each non-empty category joined with " · "; says so plainly when everything is clean. */
+function subline(reds: number, yellows: number, unknowns: number, total: number): string {
+  const parts = [
+    reds > 0 ? plural(reds, 'red flag') : null,
+    yellows > 0 ? plural(yellows, 'thing to watch', 'things to watch') : null,
+    unknowns > 0 ? `${unknowns} we couldn't check` : null,
+  ].filter((p): p is string => p !== null);
+  return parts.length > 0 ? parts.join(' · ') : `All ${total} checks found nothing worrying`;
+}
+
+export function evaluate(report: XrayReport, now: Date): Verdict {
+  const checks: Check[] = SPECS.map(({ id, title, source, run }) => ({ id, title, source, ...run(report, now) }));
+  const count = (s: Status): number => checks.filter((c) => c.status === s).length;
+  const reds = count('red');
+  const yellows = count('yellow');
+  const unknowns = count('unknown');
+  return { reds, yellows, unknowns, headline: headline(reds, yellows), subline: subline(reds, yellows, unknowns, checks.length), checks };
+}
