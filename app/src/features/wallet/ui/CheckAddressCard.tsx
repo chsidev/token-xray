@@ -2,7 +2,7 @@ import { isSolanaAddress } from '@xray/shared'
 import { useState } from 'react'
 import { View } from 'react-native'
 
-import { INVALID_WALLET_ADDRESS } from '@/features/wallet/wallet-copy'
+import { CHECK_ANY_BODY, INVALID_WALLET_ADDRESS } from '@/features/wallet/wallet-copy'
 import { Button } from '@/theme/components/Button'
 import { Card } from '@/theme/components/Card'
 import { Text } from '@/theme/components/Text'
@@ -38,7 +38,7 @@ export function CheckAddressCard({ onCheck, primary }: CheckAddressCardProps) {
     <Card padding="lg">
       <View className="gap-2">
         <Text variant="heading">Check any wallet address</Text>
-        <Text>See the red flags in any Solana wallet&apos;s tokens. Nothing you enter is saved.</Text>
+        <Text>{CHECK_ANY_BODY}</Text>
       </View>
       <TextField
         error={error}

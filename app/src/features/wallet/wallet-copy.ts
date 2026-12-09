@@ -142,8 +142,11 @@ export function pricedNote(view: Pick<WalletView, 'outcome' | 'priced'>, perspec
 
 export type HoldingsErrorCopy = { body: string; icon: IconName; retry: boolean; title: string }
 
-/** When the wallet itself couldn't be read from the Solana RPC. */
-export function holdingsErrorCopy(kind: HoldingsErrorKind): HoldingsErrorCopy {
+/**
+ * When the wallet itself couldn't be read from the Solana RPC. Only `invalid` depends on whose wallet it is: an
+ * entered address may be mistyped, but the signed-in wallet's own address came from the wallet app.
+ */
+export function holdingsErrorCopy(kind: HoldingsErrorKind, perspective: Perspective): HoldingsErrorCopy {
   switch (kind) {
     case 'rate_limited':
       return {
@@ -160,6 +163,14 @@ export function holdingsErrorCopy(kind: HoldingsErrorKind): HoldingsErrorCopy {
         title: "We couldn't reach the Solana network.",
       }
     case 'invalid':
+      if (perspective === 'own') {
+        return {
+          body: "The Solana network didn't accept the request for your wallet. Try again in a moment.",
+          icon: 'server',
+          retry: true,
+          title: "We couldn't read your wallet.",
+        }
+      }
       return {
         body: "The Solana network doesn't accept it as a wallet address. Check that you copied all of it.",
         icon: 'question',
@@ -175,6 +186,16 @@ export function holdingsErrorCopy(kind: HoldingsErrorKind): HoldingsErrorCopy {
       }
   }
 }
+
+/**
+ * Under "Check any wallet address". Entered wallet addresses are never stored, but a token checked from the wallet
+ * screen lands in Recents like any other check, so the copy only promises the first.
+ */
+export const CHECK_ANY_BODY =
+  "See the red flags in any Solana wallet's tokens. Wallet addresses you enter aren't saved."
+
+/** Under "Viewing 8fQx…3kLp". */
+export const VIEWING_NOTE = "Read from the public blockchain. This address isn't saved."
 
 export function emptyCopy(perspective: Perspective): { body: string; title: string } {
   return perspective === 'own'

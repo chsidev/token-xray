@@ -1,6 +1,7 @@
 import { Pressable, View } from 'react-native'
 
 import { ellipsify } from '@/features/wallet/util/ellipsify'
+import { VIEWING_NOTE } from '@/features/wallet/wallet-copy'
 import { Icon } from '@/theme/components/Icon'
 import { Text } from '@/theme/components/Text'
 import { colors } from '@/theme/tokens'
@@ -32,7 +33,7 @@ export function ViewingHeader({ address, onBack }: ViewingHeaderProps) {
       <Text accessibilityLabel={`Full address ${address}`} selectable tone="faint" variant="mono">
         {address}
       </Text>
-      <Text variant="caption">Read from the public blockchain. Nothing is saved.</Text>
+      <Text variant="caption">{VIEWING_NOTE}</Text>
     </View>
   )
 }

@@ -77,9 +77,21 @@ function walletWith(n: number, placed: Record<number, string>): Holding[] {
 }
 
 describe('well-known mints in very large wallets (R81)', () => {
-  it('pins the verified well-known mints, each a real address, once', () => {
-    expect(WELL_KNOWN_MINTS).toEqual(expect.arrayContaining([USDC, WSOL, JITOSOL]))
-    expect(WELL_KNOWN_MINTS.length).toBeGreaterThanOrEqual(3)
+  it('pins exactly the 11 mints verified against the live Worker, each a real address, once', () => {
+    // Written out, not spread from the constant: a dropped entry or a base58-valid typo must fail here.
+    expect(WELL_KNOWN_MINTS).toEqual([
+      'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
+      'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', // USDT
+      'So11111111111111111111111111111111111111112', // SOL (wrapped)
+      'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn', // JitoSOL
+      'mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So', // mSOL
+      'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', // JUP
+      'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', // Bonk
+      'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm', // $WIF
+      'HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3', // PYTH
+      '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R', // RAY
+      'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL', // JTO
+    ])
     expect(new Set(WELL_KNOWN_MINTS).size).toBe(WELL_KNOWN_MINTS.length)
     for (const address of WELL_KNOWN_MINTS) {
       expect(isSolanaAddress(address), address).toBe(true)

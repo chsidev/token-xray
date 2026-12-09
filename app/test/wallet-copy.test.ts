@@ -4,6 +4,7 @@ import type { ApiErrorKind } from '@/api/errors'
 import type { HoldingsErrorKind } from '@/features/wallet/holdings'
 import type { WalletView } from '@/features/wallet/rank'
 import {
+  CHECK_ANY_BODY,
   emptyCopy,
   formatAmount,
   holdingsErrorCopy,
@@ -12,6 +13,7 @@ import {
   pricedNote,
   summaryFor,
   valueLabel,
+  VIEWING_NOTE,
   type Perspective,
 } from '@/features/wallet/wallet-copy'
 
@@ -203,14 +205,27 @@ describe('the other states', () => {
       "The Solana network sent an answer we couldn't use. Try again in a moment.",
       true,
     ],
-    [
-      'invalid',
-      "We couldn't read this address.",
-      "The Solana network doesn't accept it as a wallet address. Check that you copied all of it.",
-      false,
-    ],
-  ])('a wallet read failure (%s)', (kind, title, body, retry) => {
-    expect(holdingsErrorCopy(kind)).toMatchObject({ body, retry, title })
+  ])('a wallet read failure (%s) reads the same for any wallet', (kind, title, body, retry) => {
+    expect(holdingsErrorCopy(kind, 'own')).toMatchObject({ body, retry, title })
+    expect(holdingsErrorCopy(kind, 'viewed')).toEqual(holdingsErrorCopy(kind, 'own'))
+  })
+
+  it('an entered address the RPC refuses asks the person to check what they copied, with no retry', () => {
+    expect(holdingsErrorCopy('invalid', 'viewed')).toMatchObject({
+      body: "The Solana network doesn't accept it as a wallet address. Check that you copied all of it.",
+      retry: false,
+      title: "We couldn't read this address.",
+    })
+  })
+
+  it('the signed-in wallet refused by the RPC offers a retry and never suggests a typo', () => {
+    const copy = holdingsErrorCopy('invalid', 'own')
+    expect(copy).toMatchObject({
+      body: "The Solana network didn't accept the request for your wallet. Try again in a moment.",
+      retry: true,
+      title: "We couldn't read your wallet.",
+    })
+    expect(`${copy.title} ${copy.body}`).not.toMatch(/cop(y|ied)|typo|mistype/i)
   })
 
   it('an empty wallet points at the check-any-address field', () => {
@@ -229,6 +244,17 @@ describe('the other states', () => {
     expect(loadingCopy('viewed')).toBe('Reading this wallet…')
     expect(loadingCopy('own', 14)).toBe('Found 14 tokens. Checking the most valuable…')
     expect(loadingCopy('viewed', 1)).toBe('Found 1 token. Checking it…')
+  })
+
+  it('says only what is true about saving: entered wallet addresses are not kept, token checks may be', () => {
+    expect(CHECK_ANY_BODY).toBe(
+      "See the red flags in any Solana wallet's tokens. Wallet addresses you enter aren't saved.",
+    )
+    expect(VIEWING_NOTE).toBe("Read from the public blockchain. This address isn't saved.")
+    // A token checked from here lands in Recents, so neither may claim that nothing at all is saved.
+    for (const text of [CHECK_ANY_BODY, VIEWING_NOTE]) {
+      expect(text).not.toMatch(/nothing/i)
+    }
   })
 
   it('an address that is not a wallet address gets an inline error', () => {

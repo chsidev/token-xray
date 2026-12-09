@@ -48,7 +48,8 @@ export function HoldingsView({ owner, perspective }: HoldingsViewProps) {
   // Once there's a list, a failed background refresh keeps showing it rather than an error.
   if (holdings.data === undefined) {
     if (holdings.isError) {
-      const copy = holdingsErrorCopy(holdings.error instanceof HoldingsError ? holdings.error.kind : 'failed')
+      const kind = holdings.error instanceof HoldingsError ? holdings.error.kind : 'failed'
+      const copy = holdingsErrorCopy(kind, perspective)
       return (
         <EmptyState
           actions={
