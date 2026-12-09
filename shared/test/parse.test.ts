@@ -87,7 +87,46 @@ describe('extractCandidates', () => {
     ]);
   });
 
-  it.each(['hello world', '', `${'0OIl'.repeat(10)}`])('returns [] for %j', (input) => {
+  it.each([
+    ['bold', `**${MINT}**`],
+    ['italic underscores', `_${MINT}_`],
+    ['curly quotes', `‘${MINT}’`],
+    ['emoji', `${MINT}\u{1F680}`],
+    ['label with equals', `CA=${MINT}`],
+    ['dollar prefix', `$${MINT}`],
+  ])('finds an address wrapped in %s', (_name, text) => {
+    expect(extractCandidates(text)).toEqual([{ address: MINT, hint: 'unknown', source: 'raw' }]);
+  });
+
+  it('keeps the URL hint when decoration touches the URL path', () => {
+    expect(extractCandidates(`**https://pump.fun/coin/${MINT}**\u{1F680}`)).toEqual([
+      { address: MINT, hint: 'token', source: 'url' },
+    ]);
+  });
+
+  it('yields nothing for a base58 run longer than 44 characters', () => {
+    expect(extractCandidates('A'.repeat(45))).toEqual([]);
+    expect(extractCandidates(`${MINT}${MINT2}`)).toEqual([]);
+  });
+
+  it('keeps the pool hint for a markdown link whose text is the URL', () => {
+    const url = `https://dexscreener.com/solana/${POOL}`;
+    expect(extractCandidates(`[${url}](${url})`)).toEqual([
+      { address: POOL, hint: 'pool', source: 'url' },
+    ]);
+  });
+
+  it('orders a noisy message: URLs, then solana: URIs, then bare tokens', () => {
+    const msg = `gm! bare ${MINT2}, then solana:${POOL}?amount=1 and https://pump.fun/coin/${MINT}?ref=abc. Also ${'1'.repeat(32)}!!`;
+    expect(extractCandidates(msg)).toEqual([
+      { address: MINT, hint: 'token', source: 'url' },
+      { address: POOL, hint: 'unknown', source: 'solana-uri' },
+      { address: MINT2, hint: 'unknown', source: 'raw' },
+      { address: '1'.repeat(32), hint: 'unknown', source: 'raw' },
+    ]);
+  });
+
+  it.each(['hello world', '',`${'0OIl'.repeat(10)}`])('returns [] for %j', (input) => {
     expect(extractCandidates(input)).toEqual([]);
   });
 });

@@ -2,13 +2,17 @@ import type { Candidate } from './types';
 
 const MAX_CANDIDATES = 5;
 const ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
-const URL_RE = /https?:\/\/[^\s<>"'`]+/gi;
-const SOLANA_URI_RE = /(?<![\w])solana:([^\s?#<>"'`]+)/gi;
-const TRAILING_PUNCTUATION_RE = /[.,!?;:)\]}'"]+$/;
-const BARE_TOKEN_SEPARATOR_RE = /[\s,.;:!?()[\]{}<>"'`|\\/]+/;
+const URL_RE = /https?:\/\/[^\s<>"'`[\]()]+/gi;
+const SOLANA_URI_RE = /(?<![\w])solana:([^\s?#<>"'`[\]()]+)/gi;
+// Any non-base58 character delimits an address; a base58 run longer than 44 yields nothing.
+const ADDRESS_RUN_RE = /(?<![1-9A-HJ-NP-Za-km-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![1-9A-HJ-NP-Za-km-z])/g;
 
 export function isSolanaAddress(s: string): boolean {
   return ADDRESS_RE.test(s);
+}
+
+function findAddresses(text: string): string[] {
+  return text.match(ADDRESS_RUN_RE) ?? [];
 }
 
 type Hint = Candidate['hint'];
@@ -23,14 +27,14 @@ function segmentAfter(segments: string[], prefix: string[]): string | null {
 
 function rule(prefix: string[], hint: Hint): HostRule {
   return (segments) => {
-    const address = segmentAfter(segments, prefix);
-    return address && isSolanaAddress(address) ? { address, hint } : null;
+    const address = findAddresses(segmentAfter(segments, prefix) ?? '')[0];
+    return address ? { address, hint } : null;
   };
 }
 
 const jupiterSwap: HostRule = (segments) => {
-  const pair = segmentAfter(segments, ['swap']);
-  const address = pair?.split('-').find(isSolanaAddress); // skips symbols such as SOL / USDC
+  // Symbols such as SOL / USDC are too short to match as addresses.
+  const address = findAddresses(segmentAfter(segments, ['swap']) ?? '')[0];
   return address ? { address, hint: 'token' } : null;
 };
 
@@ -43,12 +47,8 @@ const HOST_RULES: Record<string, HostRule> = {
   'jup.ag': jupiterSwap,
 };
 
-function stripTrailingPunctuation(s: string): string {
-  return s.replace(TRAILING_PUNCTUATION_RE, '');
-}
-
 function fromUrl(rawUrl: string): Candidate | null {
-  const match = /^https?:\/\/([^/?#]+)([^?#]*)/i.exec(stripTrailingPunctuation(rawUrl));
+  const match = /^https?:\/\/([^/?#]+)([^?#]*)/i.exec(rawUrl);
   if (!match) return null;
   const host = (match[1] ?? '')
     .toLowerCase()
@@ -65,18 +65,13 @@ function urlCandidates(input: string): Candidate[] {
 
 function solanaUriCandidates(input: string): Candidate[] {
   return [...input.matchAll(SOLANA_URI_RE)].flatMap((m) => {
-    const address = stripTrailingPunctuation(m[1] ?? '');
-    return isSolanaAddress(address)
-      ? [{ address, hint: 'unknown', source: 'solana-uri' } satisfies Candidate]
-      : [];
+    const address = findAddresses(m[1] ?? '')[0];
+    return address ? [{ address, hint: 'unknown', source: 'solana-uri' } satisfies Candidate] : [];
   });
 }
 
 function bareCandidates(input: string): Candidate[] {
-  return input
-    .split(BARE_TOKEN_SEPARATOR_RE)
-    .filter(isSolanaAddress)
-    .map((address) => ({ address, hint: 'unknown', source: 'raw' }));
+  return findAddresses(input).map((address) => ({ address, hint: 'unknown', source: 'raw' }));
 }
 
 /**
