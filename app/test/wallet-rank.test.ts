@@ -1,4 +1,4 @@
-import type { Snapshot } from '@xray/shared'
+import { isSolanaAddress, type Snapshot } from '@xray/shared'
 import { describe, expect, it } from 'vitest'
 
 import type { Holding } from '@/features/wallet/holdings'
@@ -10,6 +10,7 @@ import {
   pickTop,
   PRICE_CHUNK,
   PRICE_LIMIT,
+  WELL_KNOWN_MINTS,
   type WalletXray,
 } from '@/features/wallet/rank'
 
@@ -63,6 +64,68 @@ describe('the budget', () => {
     const mints = mintsToPrice(holdings)
     expect(mints).toHaveLength(200)
     expect(mints).toEqual(holdings.slice(0, 200).map((h) => h.mint))
+  })
+})
+
+const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v'
+const WSOL = 'So11111111111111111111111111111111111111112'
+const JITOSOL = 'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn'
+
+/** `n` filler holdings with the given real mints dropped in at the given wallet positions. */
+function walletWith(n: number, placed: Record<number, string>): Holding[] {
+  return Array.from({ length: n }, (_, i) => ({ mint: placed[i] ?? mint(i), uiAmount: 1 }))
+}
+
+describe('well-known mints in very large wallets (R81)', () => {
+  it('pins the verified well-known mints, each a real address, once', () => {
+    expect(WELL_KNOWN_MINTS).toEqual(expect.arrayContaining([USDC, WSOL, JITOSOL]))
+    expect(WELL_KNOWN_MINTS.length).toBeGreaterThanOrEqual(3)
+    expect(new Set(WELL_KNOWN_MINTS).size).toBe(WELL_KNOWN_MINTS.length)
+    for (const address of WELL_KNOWN_MINTS) {
+      expect(isSolanaAddress(address), address).toBe(true)
+    }
+  })
+
+  it('prices well-known mints first wherever the RPC lists them, then the rest in wallet order', () => {
+    const holdings = walletWith(701, { 0: JITOSOL, 150: USDC, 250: WSOL, 700: WELL_KNOWN_MINTS[3] ?? USDC })
+    const mints = mintsToPrice(holdings)
+
+    expect(mints).toHaveLength(200)
+    const pinned = holdings.map((h) => h.mint).filter((m) => WELL_KNOWN_MINTS.includes(m))
+    expect(pinned).toHaveLength(4)
+    // Pinned first, in wallet order; then everything else in wallet order, up to the cap.
+    expect(mints.slice(0, 4)).toEqual(pinned)
+    const others = holdings.map((h) => h.mint).filter((m) => !WELL_KNOWN_MINTS.includes(m))
+    expect(mints.slice(4)).toEqual(others.slice(0, 196))
+  })
+
+  it('changes nothing for a wallet of 200 mints or fewer', () => {
+    const holdings = walletWith(200, { 7: USDC, 199: WSOL })
+    expect(mintsToPrice(holdings)).toEqual(holdings.map((h) => h.mint))
+  })
+
+  it('lists unpriced tokens it asked about before the ones past the cap, each group in wallet order', () => {
+    // WSOL at position 250 takes a priced slot, so position 199 falls past the cap.
+    const holdings = walletWith(260, { 250: WSOL })
+    const pricedMints = mintsToPrice(holdings)
+    const prices = Object.fromEntries(pricedMints.map((m) => [m, null]))
+    const view = buildWalletView(holdings, xray({ pricedMints, prices }))
+
+    const asked = view.rest.filter((r) => r.asked).map((r) => r.mint)
+    const notAsked = view.rest.filter((r) => !r.asked).map((r) => r.mint)
+    expect(view.rest.map((r) => r.mint)).toEqual([...asked, ...notAsked])
+    expect(asked).toEqual(
+      holdings
+        .slice(0, 199)
+        .map((h) => h.mint)
+        .concat(WSOL),
+    )
+    expect(notAsked).toEqual(
+      holdings
+        .slice(199, 260)
+        .map((h) => h.mint)
+        .filter((m) => m !== WSOL),
+    )
   })
 })
 

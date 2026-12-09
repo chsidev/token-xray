@@ -13,9 +13,25 @@ export const PRICE_LIMIT = 2 * PRICE_CHUNK
 /** The most valuable this-many tokens are checked automatically, in one /v1/snapshots call. */
 export const CHECK_LIMIT: number = API_LIMITS.snapshotsMax
 
+// Priced first in wallets past PRICE_LIMIT, so real holdings aren't left unpriced behind airdropped dust.
+export const WELL_KNOWN_MINTS: readonly string[] = [
+  'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v', // USDC
+  'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB', // USDT
+  'So11111111111111111111111111111111111111112', // SOL (wrapped)
+  'J1toso1uCk3RLmjorhTtrVwY9HJ7X8V9yYac6Y7kGCPn', // JitoSOL
+  'mSoLzYCxHdYgdzU16g5QSh3i5K3z3KZK7ytfqcJm7So', // mSOL
+  'JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN', // JUP
+  'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263', // Bonk
+  'EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm', // $WIF
+  'HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3', // PYTH
+  '4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R', // RAY
+  'jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL', // JTO
+]
+const WELL_KNOWN = new Set(WELL_KNOWN_MINTS)
+
 /** What pricing and checking a wallet's holdings came back with. Failures are kept here, not thrown. */
 export type WalletXray = {
-  /** The mints asked for a price (at most PRICE_LIMIT), in wallet order. */
+  /** The mints asked for a price (at most PRICE_LIMIT), as mintsToPrice ordered them. */
   pricedMints: string[]
   /** Price per mint as the Worker sent it; null or missing means no price. */
   prices: Record<string, number | null>
@@ -58,7 +74,7 @@ export type WalletOutcome = 'checked' | 'none_priced' | 'prices_failed' | 'snaps
 export type WalletView = {
   /** The most valuable tokens: checked ones riskiest first (red flags, then value), then the ones that failed. */
   top: HoldingRow[]
-  /** Everything else, by value, unpriced last (in wallet order). */
+  /** Everything else, by value; then unpriced: the ones asked about, then the ones past the cap, in wallet order. */
   rest: HoldingRow[]
   outcome: WalletOutcome
   /** Why pricing or checking failed, for the failure outcomes. */
@@ -76,9 +92,19 @@ export function chunk<T>(items: readonly T[], size: number): T[][] {
   return runs
 }
 
-/** The mints to price: the first PRICE_LIMIT in wallet order. Values aren't known before pricing. */
+/**
+ * The mints to price. Values aren't known before pricing, so a wallet within PRICE_LIMIT is priced whole, in
+ * wallet order. A bigger one gets its well-known mints first, wherever the RPC listed them, then the rest in
+ * wallet order up to the limit.
+ */
 export function mintsToPrice(holdings: readonly Holding[]): string[] {
-  return holdings.slice(0, PRICE_LIMIT).map((h) => h.mint)
+  const mints = holdings.map((h) => h.mint)
+  if (mints.length <= PRICE_LIMIT) {
+    return mints
+  }
+  const pinned = mints.filter((m) => WELL_KNOWN.has(m))
+  const others = mints.filter((m) => !WELL_KNOWN.has(m))
+  return [...pinned, ...others].slice(0, PRICE_LIMIT)
 }
 
 /** A price the ranking can use: a positive finite number. */
@@ -166,8 +192,9 @@ export function buildWalletView(holdings: readonly Holding[], xray: WalletXray |
   failed.sort(byValue)
 
   const priced = rows.filter((r) => r.check.state === 'not_checked' && r.value !== null).sort(byValue)
-  // Unpriced stay in wallet order: the ones asked about come first, since the price cap takes the first mints.
+  // Unpriced: the ones asked about (no price came back) before the ones past the cap, each in wallet order.
   const unpriced = rows.filter((r) => r.check.state === 'not_checked' && r.value === null)
+  const unpricedInOrder = [...unpriced.filter((r) => r.asked), ...unpriced.filter((r) => !r.asked)]
 
   return {
     counts: {
@@ -179,7 +206,7 @@ export function buildWalletView(holdings: readonly Holding[], xray: WalletXray |
     error: xray.snapshotsError,
     outcome: sent.size === 0 ? 'none_priced' : xray.snapshotsError !== null ? 'snapshots_failed' : 'checked',
     priced: { count: xray.pricedMints.length, total },
-    rest: [...priced, ...unpriced],
+    rest: [...priced, ...unpricedInOrder],
     top: [...checked, ...failed],
   }
 }
