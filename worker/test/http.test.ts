@@ -1,0 +1,370 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Snapshot, XrayReport } from '@xray/shared';
+import { UpstreamError, type Env } from '../src/cg';
+import { handle, type CacheLike, type Deps } from '../src/http';
+
+const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+const BONK = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
+const POOL = '5zpyutJu9ee6jFymDGoK7F6S5Kczqtc9FomP3ueKuyA9';
+const NOW = new Date('2026-12-09T12:00:00Z');
+const BASE = 'https://worker.example';
+
+const report = (address: string) => ({ address, token: { symbol: 'T' } }) as unknown as XrayReport;
+const snap = (address: string): Snapshot => ({ address, symbol: 'T', priceUsd: 1, totalReserveUsd: 2, reds: 0, at: NOW.toISOString() });
+
+function mapCache(): CacheLike & { store: Map<string, { value: string; ttl: number }> } {
+  const store = new Map<string, { value: string; ttl: number }>();
+  return {
+    store,
+    get: async (k) => store.get(k)?.value ?? null,
+    put: async (k, value, ttl) => void store.set(k, { value, ttl }),
+  };
+}
+
+function setup(over: Partial<Deps> = {}, env: Env = {}) {
+  const pending: Promise<unknown>[] = [];
+  const deps = {
+    buildReport: vi.fn(async (_e: Env, a: string) => report(a)),
+    buildSnapshots: vi.fn(async (_e: Env, addrs: string[]) => addrs.map(snap)),
+    fetchPrices: vi.fn(async (_e: Env, addrs: string[]) => Object.fromEntries(addrs.map((a) => [a, 1.5]))),
+    cache: mapCache(),
+    limiter: { limit: vi.fn(async () => ({ success: true })) },
+    now: () => NOW,
+    waitUntil: (p: Promise<unknown>) => void pending.push(p),
+    ...over,
+  } as Deps & { cache: ReturnType<typeof mapCache> };
+  const call = async (path: string, init?: RequestInit) => {
+    const res = await handle(new Request(BASE + path, init), env, deps);
+    await Promise.all(pending);
+    return res;
+  };
+  return { deps, call };
+}
+
+const post = (path: string, body: unknown, headers: Record<string, string> = {}) => ({
+  path,
+  init: { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: { 'content-type': 'application/json', ...headers } },
+});
+
+function expectHeaders(res: Response) {
+  expect(res.headers.get('content-type')).toBe('application/json; charset=utf-8');
+  expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(res.headers.get('cache-control')).toBe('no-store');
+  expect([...res.headers.keys()].filter((k) => k.startsWith('access-control-'))).toEqual([]);
+}
+
+describe('health', () => {
+  it('reports keyless without a key and never touches the limiter', async () => {
+    const { call, deps } = setup();
+    const res = await call('/health');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, source: 'keyless' });
+    expect(deps.limiter!.limit).not.toHaveBeenCalled();
+  });
+
+  it('reports pro with a key and does not leak it', async () => {
+    const { call } = setup({}, { CG_API_KEY: 'CG-secret-key' });
+    const text = await (await call('/health')).text();
+    expect(JSON.parse(text)).toEqual({ ok: true, source: 'pro' });
+    expect(text).not.toContain('secret');
+  });
+});
+
+describe('GET /v1/xray/:address', () => {
+  it('returns the report as 200', async () => {
+    const { call } = setup();
+    const res = await call(`/v1/xray/${USDC}`);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ address: USDC });
+    expectHeaders(res);
+  });
+
+  it('serves a second identical request from the cache', async () => {
+    const { call, deps } = setup();
+    const a = await call(`/v1/xray/${USDC}`);
+    const b = await call(`/v1/xray/${USDC}`);
+    expect(deps.buildReport).toHaveBeenCalledTimes(1);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect(await b.text()).toBe(await a.text());
+    expect(deps.cache.store.get(`xray/${USDC}`)?.ttl).toBe(60);
+  });
+
+  it('returns 404 not_found and caches the negative result', async () => {
+    const { call, deps } = setup({ buildReport: vi.fn(async () => null) });
+    const a = await call(`/v1/xray/${USDC}`);
+    expect(a.status).toBe(404);
+    expect(await a.json()).toEqual({ error: 'not_found' });
+    const b = await call(`/v1/xray/${USDC}`);
+    expect(b.status).toBe(404);
+    expect(deps.buildReport).toHaveBeenCalledTimes(1);
+    expectHeaders(b);
+  });
+
+  it('does not cache upstream failures', async () => {
+    const buildReport = vi.fn(async () => {
+      throw new UpstreamError(500, 'secret upstream detail');
+    });
+    const { call, deps } = setup({ buildReport });
+    await call(`/v1/xray/${USDC}`);
+    await call(`/v1/xray/${USDC}`);
+    expect(deps.buildReport).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['not-an-address'],
+    ['..%2F..%2Fetc'],
+    [`${USDC}%00`],
+    [`${USDC}%20`],
+    ['0OIl'],
+  ])('rejects %s with 400 invalid_address and never calls upstream', async (seg) => {
+    const { call, deps } = setup();
+    const res = await call(`/v1/xray/${seg}`);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_address' });
+    expect(deps.buildReport).not.toHaveBeenCalled();
+    expectHeaders(res);
+  });
+
+  it('answers 404 (not 400) for extra segments and a trailing slash', async () => {
+    const { call, deps } = setup();
+    for (const p of [`/v1/xray/${USDC}/extra`, `/v1/xray/${USDC}/`, '/v1/xray/%2e%2e', '/v1/xray', '/v1/xray/']) {
+      const res = await call(p);
+      expect(res.status, p).toBe(404);
+      expect(await res.json()).toEqual({ error: 'not_found' });
+    }
+    expect(deps.buildReport).not.toHaveBeenCalled();
+  });
+
+  it('maps an upstream 429 to 429 with Retry-After 30', async () => {
+    const { call } = setup({ buildReport: vi.fn(async () => { throw new UpstreamError(429, 'key abc leaked'); }) });
+    const res = await call(`/v1/xray/${USDC}`);
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('30');
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: 'rate_limited' });
+    expect(text).not.toContain('abc');
+  });
+
+  it.each([500, 504, 502])('maps an upstream %i to 502 upstream', async (status) => {
+    const { call } = setup({ buildReport: vi.fn(async () => { throw new UpstreamError(status, 'boom detail'); }) });
+    const res = await call(`/v1/xray/${USDC}`);
+    expect(res.status).toBe(502);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: 'upstream' });
+    expect(text).not.toContain('boom');
+  });
+
+  it('maps an unexpected exception to 500 internal without details', async () => {
+    const { call } = setup({ buildReport: vi.fn(async () => { throw new Error('stack trace here'); }) });
+    const res = await call(`/v1/xray/${USDC}`);
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: 'internal' });
+    expect(text).not.toContain('stack');
+  });
+});
+
+describe('POST /v1/snapshots', () => {
+  it('returns snapshots for valid addresses, deduplicated in order', async () => {
+    const { call, deps } = setup();
+    const { path, init } = post('/v1/snapshots', { addresses: [USDC, BONK, USDC] });
+    const res = await call(path, init);
+    expect(res.status).toBe(200);
+    expect((await res.json()) as { snapshots: Snapshot[] }).toEqual({ snapshots: [snap(USDC), snap(BONK)] });
+    expect(vi.mocked(deps.buildSnapshots).mock.calls[0]![1]).toEqual([USDC, BONK]);
+    expectHeaders(res);
+  });
+
+  it('rejects 11 addresses and 0 addresses', async () => {
+    const { call, deps } = setup();
+    const eleven = Array.from({ length: 11 }, (_, i) => `${USDC.slice(0, -1)}${'123456789AB'[i]}`);
+    for (const addresses of [eleven, []]) {
+      const { path, init } = post('/v1/snapshots', { addresses });
+      const res = await call(path, init);
+      expect(res.status).toBe(400);
+      expect(await res.json()).toEqual({ error: 'invalid_request' });
+    }
+    expect(deps.buildSnapshots).not.toHaveBeenCalled();
+  });
+
+  it('counts the limit after de-duplication', async () => {
+    const { call } = setup();
+    const { path, init } = post('/v1/snapshots', { addresses: Array(11).fill(USDC) });
+    expect((await call(path, init)).status).toBe(200);
+  });
+
+  it.each([
+    ['malformed json', '{nope'],
+    ['an array body', '[]'],
+    ['null body', 'null'],
+    ['missing field', '{}'],
+    ['addresses not an array', '{"addresses":"x"}'],
+    ['non-string entry', JSON.stringify({ addresses: [USDC, 5] })],
+    ['invalid address', JSON.stringify({ addresses: ['nope'] })],
+  ])('rejects %s with 400 invalid_request', async (_n, body) => {
+    const { call, deps } = setup();
+    const { path, init } = post('/v1/snapshots', body);
+    const res = await call(path, init);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_request' });
+    expect(deps.buildSnapshots).not.toHaveBeenCalled();
+  });
+
+  it('rejects a 9 KB body by content-length and by actual size', async () => {
+    const { call, deps } = setup();
+    const big = JSON.stringify({ addresses: [USDC], pad: 'x'.repeat(9 * 1024) });
+    const withHeader = await call('/v1/snapshots', { method: 'POST', body: big, headers: { 'content-length': String(big.length) } });
+    expect(withHeader.status).toBe(400);
+    const lying = await call('/v1/snapshots', { method: 'POST', body: big, headers: { 'content-length': '10' } });
+    expect(lying.status).toBe(400);
+    expect(deps.buildSnapshots).not.toHaveBeenCalled();
+  });
+
+  it('reuses cached per-token reports within the TTL', async () => {
+    const { call, deps } = setup();
+    // wire the real-ish behaviour: buildSnapshots invokes the getter it is given
+    vi.mocked(deps.buildSnapshots).mockImplementation(async (env, addrs, now, getReport) => {
+      const out: Snapshot[] = [];
+      for (const a of addrs) {
+        const r = await getReport!(env, a, now);
+        if (r) out.push(snap(a));
+      }
+      return out;
+    });
+    const { path, init } = post('/v1/snapshots', { addresses: [USDC, BONK] });
+    await call(path, init);
+    expect(deps.buildReport).toHaveBeenCalledTimes(2);
+    await call(path, init);
+    expect(deps.buildReport).toHaveBeenCalledTimes(2);
+    expect(deps.cache.store.get(`report900/${USDC}`)?.ttl).toBe(900);
+    // a new token still fetches
+    const next = post('/v1/snapshots', { addresses: [USDC, POOL] });
+    await call(next.path, next.init);
+    expect(deps.buildReport).toHaveBeenCalledTimes(3);
+  });
+
+  it('passes prefetched prices through to buildReport on a cache miss', async () => {
+    const { call, deps } = setup();
+    const prefetched = { token_prices: { [USDC]: '1' } };
+    vi.mocked(deps.buildSnapshots).mockImplementation(async (env, addrs, now, getReport) => {
+      await getReport!(env, addrs[0]!, now, prefetched);
+      return [];
+    });
+    const { path, init } = post('/v1/snapshots', { addresses: [USDC] });
+    await call(path, init);
+    expect(vi.mocked(deps.buildReport).mock.calls[0]![3]).toBe(prefetched);
+  });
+});
+
+describe('POST /v1/prices', () => {
+  it('returns the price map', async () => {
+    const { call, deps } = setup();
+    const { path, init } = post('/v1/prices', { addresses: [USDC, BONK, USDC] });
+    const res = await call(path, init);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ prices: { [USDC]: 1.5, [BONK]: 1.5 } });
+    expect(vi.mocked(deps.fetchPrices).mock.calls[0]![1]).toEqual([USDC, BONK]);
+  });
+
+  it('allows 100 and rejects 101 distinct addresses', async () => {
+    const { call, deps } = setup();
+    const alphabet = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+    const gen = (n: number) => Array.from({ length: n }, (_, i) => USDC.slice(0, -2) + alphabet[Math.floor(i / 50)]! + alphabet[i % 50]!);
+    const ok = post('/v1/prices', { addresses: gen(100) });
+    expect((await call(ok.path, ok.init)).status).toBe(200);
+    const bad = post('/v1/prices', { addresses: gen(101) });
+    const res = await call(bad.path, bad.init);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'invalid_request' });
+    expect(deps.fetchPrices).toHaveBeenCalledTimes(1);
+  });
+
+  it('maps an upstream failure to 502', async () => {
+    const { call } = setup({ fetchPrices: vi.fn(async () => { throw new UpstreamError(504); }) });
+    const { path, init } = post('/v1/prices', { addresses: [USDC] });
+    const res = await call(path, init);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'upstream' });
+  });
+});
+
+describe('routing and CORS', () => {
+  it('answers 404 for unknown paths, wrong methods and OPTIONS, with no CORS headers', async () => {
+    const { call } = setup();
+    const cases: [string, RequestInit | undefined][] = [
+      ['/nope', undefined],
+      ['/', undefined],
+      ['/health/', undefined],
+      ['/v1/snapshots', undefined],
+      ['/v1/prices', { method: 'GET' }],
+      ['/health', { method: 'POST', body: '{}' }],
+      [`/v1/xray/${USDC}`, { method: 'POST', body: '{}' }],
+      [`/v1/xray/${USDC}`, { method: 'OPTIONS', headers: { origin: 'https://evil.example' } }],
+      ['/v1/snapshots', { method: 'OPTIONS', headers: { origin: 'https://evil.example', 'access-control-request-method': 'POST' } }],
+      ['/health', { method: 'GET', headers: { origin: 'https://evil.example' } }],
+    ];
+    for (const [path, init] of cases) {
+      const res = await call(path, init);
+      if (path === '/health' && (!init || init.method === 'GET')) {
+        expect(res.status).toBe(200);
+      } else {
+        expect(res.status, `${init?.method ?? 'GET'} ${path}`).toBe(404);
+        expect(await res.json()).toEqual({ error: 'not_found' });
+      }
+      expect(res.headers.get('access-control-allow-origin')).toBeNull();
+      expectHeaders(res);
+    }
+  });
+});
+
+describe('rate limiting', () => {
+  it('keys the limiter by cf-connecting-ip', async () => {
+    const { call, deps } = setup();
+    await call(`/v1/xray/${USDC}`, { headers: { 'cf-connecting-ip': '203.0.113.7' } });
+    expect(deps.limiter!.limit).toHaveBeenCalledWith({ key: '203.0.113.7' });
+  });
+
+  it("falls back to the key 'unknown' without the header", async () => {
+    const { call, deps } = setup();
+    await call('/v1/prices', { method: 'POST', body: '{}' });
+    expect(deps.limiter!.limit).toHaveBeenCalledWith({ key: 'unknown' });
+  });
+
+  it('answers 429 with Retry-After 60 when denied, before doing any work', async () => {
+    const { call, deps } = setup({ limiter: { limit: vi.fn(async () => ({ success: false })) } });
+    for (const [path, init] of [[`/v1/xray/${USDC}`, undefined], ...[post('/v1/snapshots', { addresses: [USDC] })].map((p) => [p.path, p.init] as const)] as const) {
+      const res = await call(path, init);
+      expect(res.status).toBe(429);
+      expect(res.headers.get('retry-after')).toBe('60');
+      expect(await res.json()).toEqual({ error: 'rate_limited' });
+      expectHeaders(res);
+    }
+    expect(deps.buildReport).not.toHaveBeenCalled();
+    expect(deps.buildSnapshots).not.toHaveBeenCalled();
+  });
+
+  it('allows everything when there is no limiter binding', async () => {
+    const { call } = setup({ limiter: null });
+    expect((await call(`/v1/xray/${USDC}`)).status).toBe(200);
+  });
+
+  it('limits unknown routes too, but not /health', async () => {
+    const { call, deps } = setup();
+    await call('/nope');
+    expect(deps.limiter!.limit).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('logging', () => {
+  it('logs one line with method, route template, status and ms, and no address or IP', async () => {
+    const log = vi.fn();
+    const { call } = setup({ log });
+    await call(`/v1/xray/${USDC}`, { headers: { 'cf-connecting-ip': '203.0.113.7' } });
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = String(log.mock.calls[0]![0]);
+    expect(line).toMatch(/^GET \/v1\/xray\/:address 200 \d+ms$/);
+    expect(line).not.toContain(USDC);
+    expect(line).not.toContain('203.0.113.7');
+  });
+});

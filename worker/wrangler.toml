@@ -1,0 +1,15 @@
+name = "token-xray"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+# 60 requests per 60 s per client IP (the key is set in code from cf-connecting-ip).
+[[ratelimits]]
+name = "RL"
+namespace_id = "1001"
+
+[ratelimits.simple]
+limit = 60
+period = 60
+
+# Secrets are never stored here. The owner sets them with:  npx wrangler secret put CG_API_KEY

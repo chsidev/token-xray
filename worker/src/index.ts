@@ -1,0 +1,31 @@
+import { buildReport, buildSnapshots } from './aggregate';
+import { fetchPrices, type Env } from './cg';
+import { handle, type CacheLike } from './http';
+
+/** `caches.default` is keyed by URL; these synthetic URLs are never fetched. */
+const CACHE_ORIGIN = 'https://cache.token-xray.internal/';
+
+const edgeCache: CacheLike = {
+  async get(key) {
+    const hit = await caches.default.match(CACHE_ORIGIN + key);
+    return hit ? hit.text() : null;
+  },
+  async put(key, value, ttlSeconds) {
+    await caches.default.put(CACHE_ORIGIN + key, new Response(value, { headers: { 'cache-control': `max-age=${ttlSeconds}` } }));
+  },
+};
+
+export default {
+  fetch(req: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    return handle(req, env, {
+      buildReport,
+      buildSnapshots,
+      fetchPrices,
+      cache: edgeCache,
+      limiter: env.RL ?? null,
+      now: () => new Date(),
+      waitUntil: (p) => ctx.waitUntil(p),
+      log: (line) => console.log(line),
+    });
+  },
+} satisfies ExportedHandler<Env>;

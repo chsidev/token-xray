@@ -1,0 +1,7 @@
+# Copy to .dev.vars (git-ignored) for `npm run dev`. Never commit real keys.
+# Leave CG_API_KEY empty to run keyless against GeckoTerminal.
+CG_API_KEY=
+
+# A free CoinGecko Demo key uses a different host and header; uncomment both to use one:
+# CG_BASE_URL=https://api.coingecko.com/api/v3
+# CG_KEY_HEADER=x-cg-demo-api-key
