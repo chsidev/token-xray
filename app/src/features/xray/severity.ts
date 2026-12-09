@@ -8,20 +8,6 @@ export function bySeverity(checks: readonly Check[]): Check[] {
   return [...checks].sort((a, b) => RANK[a.status] - RANK[b.status])
 }
 
-/**
- * The colour a verdict leads with. Mirrors the headline in shared/verdict.ts: red flags, then things to watch;
- * with neither, "not enough data" when more than half the checks couldn't run, otherwise clean.
- */
-export function verdictStatus(verdict: Verdict): Status {
-  if (verdict.reds > 0) {
-    return 'red'
-  }
-  if (verdict.yellows > 0) {
-    return 'yellow'
-  }
-  return verdict.unknowns * 2 > verdict.checks.length ? 'unknown' : 'green'
-}
-
 /** "11 checks: 2 red flags, 3 to watch, 5 OK, 1 not checked", for a screen reader. */
 export function describeTally(verdict: Verdict): string {
   const greens = verdict.checks.length - verdict.reds - verdict.yellows - verdict.unknowns

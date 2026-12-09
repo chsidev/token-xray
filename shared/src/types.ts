@@ -76,6 +76,8 @@ export type Verdict = {
   reds: number;
   yellows: number;
   unknowns: number;
+  /** The colour the headline leads with; decided by the same branch that picks the headline. */
+  tone: Status;
   headline: string;
   subline: string;
   checks: Check[];

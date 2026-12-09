@@ -1,10 +1,11 @@
 import { isSolanaAddress } from '@xray/shared'
-import { useCallback, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { StyleSheet, View } from 'react-native'
 import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useGoBack } from '@/features/shell/use-go-back'
+import { announce, outcomeAnnouncement, type ScanOutcome } from '@/features/xray/announce'
 import { ReportErrorView } from '@/features/xray/ReportErrorView'
 import { ReportView } from '@/features/xray/ReportView'
 import { ScanningView } from '@/features/xray/ScanningView'
@@ -31,11 +32,15 @@ export function ResultScreen({ address }: { address: string }) {
   }
 
   let body: ReactNode = null
+  let outcome: ScanOutcome | null = null
   if (!isValid) {
+    outcome = { address, errorKind: 'invalid' }
     body = <ReportErrorView address={address} failedAt={0} kind="invalid" onBack={goBack} onRetry={goBack} />
   } else if (scan.revealed && report && verdict) {
+    outcome = { verdict }
     body = <ReportView report={report} verdict={verdict} />
   } else if (scan.revealed && error) {
+    outcome = { address, errorKind: error.kind }
     body = (
       <ReportErrorView
         address={address}
@@ -47,6 +52,14 @@ export function ResultScreen({ address }: { address: string }) {
       />
     )
   }
+
+  // Say what replaced the scan: the spoken verdict, or the error's title. A retry clears it, so a repeat is said again.
+  const announcement = outcome ? outcomeAnnouncement(outcome) : null
+  useEffect(() => {
+    if (announcement) {
+      announce(announcement)
+    }
+  }, [announcement])
 
   return (
     <View className="flex-1 bg-ground" style={{ paddingTop: insets.top }}>

@@ -196,11 +196,12 @@ export const CHECK_TITLES: readonly { id: CheckId; title: string }[] = SPECS.map
 const lacksData = (reds: number, yellows: number, unknowns: number, total: number): boolean =>
   reds === 0 && yellows === 0 && unknowns * 2 > total;
 
-function headline(reds: number, yellows: number, unknowns: number, total: number): string {
-  if (lacksData(reds, yellows, unknowns, total)) return 'Not enough data';
-  if (reds > 0) return plural(reds, 'red flag');
-  if (yellows > 0) return plural(yellows, 'thing to watch', 'things to watch');
-  return 'No red flags found';
+/** The headline and its tone together, so a "Not enough data" headline can never sit in a green card. */
+function lead(reds: number, yellows: number, unknowns: number, total: number): { headline: string; tone: Status } {
+  if (lacksData(reds, yellows, unknowns, total)) return { headline: 'Not enough data', tone: 'unknown' };
+  if (reds > 0) return { headline: plural(reds, 'red flag'), tone: 'red' };
+  if (yellows > 0) return { headline: plural(yellows, 'thing to watch', 'things to watch'), tone: 'yellow' };
+  return { headline: 'No red flags found', tone: 'green' };
 }
 
 /** Counts of each non-empty category joined with " · "; says so plainly when everything is clean. */
@@ -220,5 +221,6 @@ export function evaluate(report: XrayReport, now: Date): Verdict {
   const reds = count('red');
   const yellows = count('yellow');
   const unknowns = count('unknown');
-  return { reds, yellows, unknowns, headline: headline(reds, yellows, unknowns, checks.length), subline: subline(reds, yellows, unknowns, checks.length), checks };
+  const { headline, tone } = lead(reds, yellows, unknowns, checks.length);
+  return { reds, yellows, unknowns, tone, headline, subline: subline(reds, yellows, unknowns, checks.length), checks };
 }

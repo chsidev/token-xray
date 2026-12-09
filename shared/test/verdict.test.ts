@@ -109,6 +109,28 @@ describe('evaluate: overall', () => {
     const oneY = with_((r) => (r.community.susReports = 1));
     expect(evaluate(oneY, NOW).headline).toBe('1 thing to watch');
   });
+  it('tone follows the headline: red, yellow, green, and unknown for "Not enough data"', () => {
+    expect(evaluate(with_((r) => (r.liquidity.totalReserveUsd = 100)), NOW)).toMatchObject({ headline: '1 red flag', tone: 'red' });
+    // Reds outrank yellows.
+    const both = with_((r) => {
+      r.liquidity.totalReserveUsd = 100;
+      r.community.susReports = 1;
+    });
+    expect(evaluate(both, NOW)).toMatchObject({ headline: '1 red flag', tone: 'red' });
+    expect(evaluate(with_((r) => (r.community.susReports = 1)), NOW)).toMatchObject({ headline: '1 thing to watch', tone: 'yellow' });
+    expect(evaluate(baseReport(), NOW)).toMatchObject({ headline: 'No red flags found', tone: 'green' });
+    // Some unknowns, but not over half: still green.
+    expect(evaluate(with_((r) => (r.security.gtScore = null)), NOW)).toMatchObject({ headline: 'No red flags found', tone: 'green' });
+    const sparse = with_((r) => {
+      r.security.mintAuthority = null;
+      r.security.freezeAuthority = null;
+      r.security.isHoneypot = null;
+      r.liquidity.totalReserveUsd = null;
+      r.liquidity.oldestPoolCreatedAt = null;
+      r.security.top10Pct = null;
+    });
+    expect(evaluate(sparse, NOW)).toMatchObject({ headline: 'Not enough data', tone: 'unknown' });
+  });
   it('subline lists reds, yellows and unknowns', () => {
     const r = with_((r) => {
       r.liquidity.totalReserveUsd = 100;
