@@ -7,6 +7,7 @@
   "scripts": {
     "android": "expo run:android",
     "android:build": "expo prebuild -p android",
+    "assets:brand": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/render-brand-assets.ts",
     "build": "npm run typecheck && npm run android:build",
     "ci": "npm run typecheck && npm run lint:check && npm run format:check && npm run android:build",
     "dev": "expo start --clear --dev-client --reset-cache",
@@ -66,6 +67,7 @@
     "uniwind": "^1.7.0"
   },
   "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@types/react": "~19.3.0",
     "eslint": "^9.25.0",
     "eslint-config-expo": "~58.0.4",
