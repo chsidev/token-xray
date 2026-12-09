@@ -160,11 +160,18 @@ export function mapPoolDetail(raw: unknown): number | null {
   return num(obj(obj(obj(raw).data).attributes).locked_liquidity_percentage);
 }
 
+/** CoinGecko reports about 0 for tokens whose total is not computed yet; below $1 it counts as unknown. */
+const MIN_COMPUTED_RESERVE_USD = 1;
+function computedReserve(x: unknown): number | null {
+  const n = num(x);
+  return n !== null && n >= MIN_COMPUTED_RESERVE_USD ? n : null;
+}
+
 export function mapPrice(attrs: PriceAttrs, address: string) {
   return {
     priceUsd: num(attrs.token_prices?.[address]),
     change24hPct: num(attrs.h24_price_change_percentage?.[address]),
-    totalReserveUsd: num(attrs.total_reserve_in_usd?.[address]),
+    totalReserveUsd: computedReserve(attrs.total_reserve_in_usd?.[address]),
   };
 }
 

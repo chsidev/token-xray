@@ -474,6 +474,24 @@ describe('R50-R53: pools that matter', () => {
     expect(r!.liquidity.topPool!.address).toBe('realusdc');
     expect(evaluate(r!, NOW).checks.map((c) => c.id)).not.toContain('locked');
   });
+  it('R61: a price total below $1 is not computed yet: pool sum is used and the top pool comes from base pools', async () => {
+    stubFetch({
+      price: () => json({ data: { attributes: { total_reserve_in_usd: { [BONK]: '0.0000004' } } } }),
+      pools: () => json({ data: [pool('quote', USDC, '90000'), pool('base', BONK, '14000')] }),
+      pool: () => json({ data: { attributes: {} } }),
+    });
+    const r = await buildReport({}, BONK, NOW);
+    expect(r!.liquidity.totalReserveUsd).toBe(104000);
+    expect(r!.liquidity.topPool!.address).toBe('base');
+  });
+  it('R61: a price total of 1.5 is used as given', async () => {
+    stubFetch({
+      price: () => json({ data: { attributes: { total_reserve_in_usd: { [BONK]: '1.5' } } } }),
+      pools: () => json({ data: [pool('base', BONK, '1')] }),
+      pool: () => json({ data: { attributes: {} } }),
+    });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.totalReserveUsd).toBe(1.5);
+  });
   it('R53: a major pool still wins over an older dust pool', async () => {
     const r = await run(
       pool('a', BONK, '5000', { pool_created_at: '2026-06-01T00:00:00Z' }),
