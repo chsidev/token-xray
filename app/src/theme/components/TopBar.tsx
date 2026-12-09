@@ -3,6 +3,7 @@ import { View } from 'react-native'
 
 import { IconButton } from '@/theme/components/IconButton'
 import { Text } from '@/theme/components/Text'
+import { TOP_BAR_HEIGHT } from '@/theme/tokens'
 
 export type TopBarProps = {
   /** `back` for pushed screens, `close` for screens that slide up. */
@@ -16,7 +17,7 @@ export type TopBarProps = {
 /** The bar at the top of a stacked screen: a 44 px back or close button, an optional centred title. */
 export function TopBar({ action = 'back', onAction, right, title }: TopBarProps) {
   return (
-    <View className="h-14 flex-row items-center justify-between px-2">
+    <View className="flex-row items-center justify-between px-2" style={{ height: TOP_BAR_HEIGHT }}>
       <IconButton
         icon={action === 'back' ? 'back' : 'close'}
         label={action === 'back' ? 'Back' : 'Close'}

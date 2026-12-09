@@ -94,6 +94,11 @@ export const motion = {
 /** Minimum touch target edge, in px. */
 export const TOUCH_TARGET = 44
 
+/** The bottom tab bar's height above the navigation inset, in px. */
+export const TAB_BAR_HEIGHT = 64
+/** A stacked screen's top bar (back or close button, title), in px. */
+export const TOP_BAR_HEIGHT = 56
+
 /** How much of the ground colour covers what sits behind a sheet or around the QR viewfinder. */
 export const SCRIM_OPACITY = 0.78
 

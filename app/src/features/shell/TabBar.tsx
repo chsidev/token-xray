@@ -2,7 +2,7 @@ import type { BottomTabBarProps } from 'expo-router/js-tabs'
 import { Pressable, Text as RNText, View } from 'react-native'
 
 import { cx } from '@/theme/cx'
-import { colors } from '@/theme/tokens'
+import { colors, TAB_BAR_HEIGHT } from '@/theme/tokens'
 
 /**
  * Our tab bar: icon over label, a short cyan bar marking the active tab, no template chrome.
@@ -37,10 +37,11 @@ export function TabBar({ descriptors, emitter, insets, navigateToTab, state }: B
             accessibilityLabel={label}
             accessibilityRole="tab"
             accessibilityState={{ selected: focused }}
-            className="h-16 flex-1 items-center justify-center gap-1.5 active:bg-surface"
+            className="flex-1 items-center justify-center gap-1.5 active:bg-surface"
             key={route.key}
             onLongPress={() => emitter.emit({ target: route.key, type: 'tabLongPress' })}
             onPress={onPress}
+            style={{ height: TAB_BAR_HEIGHT }}
           >
             <View
               className={cx('absolute top-0 h-[3px] w-7 rounded-b-[3px]', focused ? 'bg-accent' : 'bg-transparent')}
