@@ -6,17 +6,17 @@ import { StatusBar } from 'expo-status-bar'
 
 import { AppProviders } from '@/features/core/data-access/app-providers'
 import { IncomingShare } from '@/features/input/IncomingShare'
-import { useLaunchSplash } from '@/features/shell/use-launch-splash'
+import { SPLASH_FADE_MS, useLaunchSplash } from '@/features/shell/use-launch-splash'
 import { AlertTaps } from '@/features/watch/notify'
 // Also defines the background task at module level (the entry imports it too, for headless runs).
 import { useWatchTaskSync } from '@/features/watch/task'
 import { ToastHost } from '@/theme/components/Toast'
 import { useAppFonts } from '@/theme/fonts'
-import { colors, motion } from '@/theme/tokens'
+import { colors } from '@/theme/tokens'
 
 // Hold the splash until our fonts are in, so the first frame is already in the right type.
 SplashScreen.preventAutoHideAsync().catch(() => undefined)
-SplashScreen.setOptions({ duration: motion.base, fade: true })
+SplashScreen.setOptions({ duration: SPLASH_FADE_MS, fade: true })
 
 // A screen opened from a link (share sheet, notification) still has the tabs underneath to go back to.
 export const unstable_settings = { anchor: '(tabs)' }
@@ -44,7 +44,7 @@ export default function RootLayout() {
       </Stack>
       <IncomingShare onHandled={(action) => splash.releaseAfter(action.kind === 'one' ? RESULT_SLIDE_MS : 0)} />
       <AlertTaps onOpened={() => splash.releaseAfter(RESULT_SLIDE_MS)} />
-      <ToastHost />
+      <ToastHost covered={!splash.down} />
     </AppProviders>
   )
 }
