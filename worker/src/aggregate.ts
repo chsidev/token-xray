@@ -1,6 +1,6 @@
-import { MAJOR_POOL_MIN_RESERVE_USD, evaluate } from '@xray/shared';
+import { MAJOR_POOL_MIN_RESERVE_USD, evaluate, isSolanaAddress } from '@xray/shared';
 import type { Snapshot, TxWindow, XrayReport } from '@xray/shared';
-import { cgGet, cgPriceAttrs, newSession, UpstreamError, type CgSession, type Env, type PriceAttrs } from './cg';
+import { cgGet, cgPriceAttrs, newSession, toUpstream, UpstreamError, type CgSession, type Env, type PriceAttrs } from './cg';
 import { num } from './num';
 
 export { num } from './num';
@@ -132,29 +132,23 @@ export function mapToken(raw: unknown) {
 export function mapPoolBaseMint(raw: unknown): string | null {
   const id = obj(obj(obj(obj(raw).data).relationships).base_token).data;
   const tokenId = obj(id).id;
-  return typeof tokenId === 'string' ? tokenId.replace(/^solana_/, '') || null : null;
+  const mint = typeof tokenId === 'string' ? tokenId.replace(/^solana_/, '') : '';
+  return isSolanaAddress(mint) ? mint : null;
 }
 
 // ---- fetching ----
 
 const isNotFound = (e: unknown) => e instanceof UpstreamError && e.status === 404;
 
-/** Anything that is not already an UpstreamError (timeout, network) is reported as a gateway failure. */
-function toUpstream(e: unknown): UpstreamError {
-  if (e instanceof UpstreamError) return e;
-  const timeout = e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError');
-  return new UpstreamError(timeout ? 504 : 502, timeout ? 'upstream timed out' : 'upstream unreachable');
-}
-
 type Wave = [PromiseSettledResult<unknown>, PromiseSettledResult<unknown>, PromiseSettledResult<PriceAttrs>];
 
 /** First wave, all in parallel: info, pools, price. */
-function firstWave(env: Env, session: CgSession, mint: string): Promise<Wave> {
+function firstWave(env: Env, session: CgSession, mint: string, prefetched?: PriceAttrs): Promise<Wave> {
   const get = (path: string) => cgGet(env, path, { session });
   return Promise.allSettled([
     get(`${NET}/tokens/${mint}/info`),
     get(`${NET}/tokens/${mint}/pools?include=dex&include_gt_community_data=true`),
-    cgPriceAttrs(env, [mint], session),
+    prefetched ? Promise.resolve(prefetched) : cgPriceAttrs(env, [mint], session),
   ]);
 }
 
@@ -177,9 +171,12 @@ async function assemble(
   const priceMapped = price.status === 'fulfilled' ? mapPrice(price.value, mint) : { priceUsd: null, change24hPct: null };
 
   // Second wave: top-pool detail, and token details only when `info` did not supply a name.
+  // Upstream-supplied ids only go into a path once they look like an address.
+  const topPoolAddress = poolsMapped?.topPool && isSolanaAddress(poolsMapped.topPool.address) ? poolsMapped.topPool.address : null;
+  if (poolsMapped?.topPool && !topPoolAddress) partial.push('pool');
   const needsToken = !infoMapped.name || !infoMapped.symbol;
   const [detail, tokenRes] = await Promise.allSettled([
-    poolsMapped?.topPool ? get(`${NET}/pools/${poolsMapped.topPool.address}?include_volume_breakdown=true`) : Promise.resolve(null),
+    topPoolAddress ? get(`${NET}/pools/${topPoolAddress}?include_volume_breakdown=true`) : Promise.resolve(null),
     needsToken ? get(`${NET}/tokens/${mint}`) : Promise.resolve(null),
   ]);
   let locked: number | null = null;
@@ -218,12 +215,19 @@ async function assemble(
  * Null when the address is neither a token nor a pool. Throws UpstreamError when no section succeeded
  * and the pool route did not resolve, because then we cannot tell whether the token exists.
  */
-export async function buildReport(env: Env, address: string, now: Date): Promise<XrayReport | null> {
+export async function buildReport(
+  env: Env,
+  address: string,
+  now: Date,
+  prefetched?: PriceAttrs,
+): Promise<XrayReport | null> {
   const session = newSession(env);
-  const wave = await firstWave(env, session, address);
+  const wave = await firstWave(env, session, address, prefetched);
   const [info, pools, price] = wave;
+  // Price cannot prove a token that has neither info nor pools.
+  const noListing = info.status === 'rejected' && isNotFound(info.reason) && pools.status === 'rejected' && isNotFound(pools.reason);
   const priced = price.status === 'fulfilled' && mapPrice(price.value, address).priceUsd !== null;
-  if (info.status === 'fulfilled' || pools.status === 'fulfilled' || priced) {
+  if (info.status === 'fulfilled' || pools.status === 'fulfilled' || (priced && !noListing)) {
     return assemble(env, session, address, now, 'token', wave);
   }
 
@@ -237,10 +241,7 @@ export async function buildReport(env: Env, address: string, now: Date): Promise
   } catch (e) {
     poolFailure = e;
   }
-  const missing = [info, pools, price].every(
-    (r) => r.status === 'fulfilled' || isNotFound(r.reason),
-  );
-  if (missing && isNotFound(poolFailure)) return null;
+  if (noListing && isNotFound(poolFailure)) return null;
   const cause = [info, pools, price].find((r) => r.status === 'rejected' && !isNotFound(r.reason));
   throw toUpstream(cause?.status === 'rejected' ? cause.reason : poolFailure);
 }
@@ -251,7 +252,7 @@ export async function buildSnapshots(
   env: Env,
   addresses: string[],
   now: Date,
-  getReport: (env: Env, address: string, now: Date) => Promise<XrayReport | null> = buildReport,
+  getReport: (env: Env, address: string, now: Date, prefetched?: PriceAttrs) => Promise<XrayReport | null> = buildReport,
 ): Promise<Snapshot[]> {
   if (addresses.length === 0) return [];
   let prices: PriceAttrs;
@@ -268,7 +269,11 @@ export async function buildSnapshots(
       const i = next++;
       const address = addresses[i]!;
       try {
-        const report = await getReport(env, address, now);
+        const report = await getReport(env, address, now, {
+          token_prices: { [address]: prices.token_prices?.[address] },
+          h24_price_change_percentage: { [address]: prices.h24_price_change_percentage?.[address] },
+          total_reserve_in_usd: { [address]: prices.total_reserve_in_usd?.[address] },
+        });
         if (!report) continue;
         results[i] = {
           address,

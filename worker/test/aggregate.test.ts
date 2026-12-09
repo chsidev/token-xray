@@ -324,6 +324,50 @@ describe('source switch', () => {
   });
 });
 
+describe('R19b, R21, R22, R23', () => {
+  it('returns null when info and pools are 404 and the pool route is 404, even if price fails', async () => {
+    stubFetch({ price: () => json({}, 429) });
+    expect(await buildReport({}, 'So11111111111111111111111111111111111111112', NOW)).toBeNull();
+  });
+
+  it('sends the configured key header to the configured base URL', async () => {
+    const calls = stubFetch();
+    await buildReport(
+      { CG_API_KEY: 'demo', CG_KEY_HEADER: 'x-cg-demo-api-key', CG_BASE_URL: 'https://api.coingecko.com/api/v3' },
+      BONK,
+      NOW,
+    );
+    for (const c of calls) {
+      expect(c.url.host).toBe('api.coingecko.com');
+      expect(c.headers.get('x-cg-demo-api-key')).toBe('demo');
+      expect(c.headers.get('x-cg-pro-api-key')).toBeNull();
+    }
+  });
+
+  it('treats a resolved base mint that is not an address as unresolved', async () => {
+    const bad = { data: { relationships: { base_token: { data: { id: 'solana_../admin' } } } } };
+    stubFetch({ resolve: () => json(bad) });
+    await expect(buildReport({}, POOL, NOW)).rejects.toBeInstanceOf(UpstreamError);
+  });
+
+  it('skips the pool detail call and marks pool partial when the top pool address is invalid', async () => {
+    const calls = stubFetch({
+      pools: () => json({ data: [{ id: 'x', attributes: { address: '', reserve_in_usd: '5000' } }] }),
+    });
+    const r = await buildReport({}, BONK, NOW);
+    expect(r!.partial).toEqual(['pool']);
+    expect(r!.liquidity.topPool!.lockedLiquidityPct).toBeNull();
+    expect(calls.some((c) => c.url.pathname.includes('/pools/'))).toBe(false);
+  });
+
+  it('fetchPrices turns a timeout into UpstreamError', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('t', 'TimeoutError'); }));
+    const err = await fetchPrices({}, [BONK]).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(UpstreamError);
+    expect((err as UpstreamError).status).toBe(504);
+  });
+});
+
 describe('fetchPrices', () => {
   it('chunks to 30 addresses per call and returns null for missing ones', async () => {
     const calls = stubFetch({
@@ -351,11 +395,11 @@ describe('fetchPrices', () => {
 });
 
 describe('buildSnapshots', () => {
-  it('makes one batch price call and computes reds via evaluate', async () => {
+  it('makes exactly one price call in total and computes reds via evaluate', async () => {
     const calls = stubFetch();
     const env: Env = {};
     const snaps = await buildSnapshots(env, [BONK, USDC], NOW);
-    expect(calls.filter((c) => c.url.pathname.endsWith(`/token_price/${BONK},${USDC}`))).toHaveLength(1);
+    expect(calls.filter((c) => c.url.pathname.includes('/simple/'))).toHaveLength(1);
     const priceCall = calls.find((c) => c.url.pathname.endsWith(`/token_price/${BONK},${USDC}`))!;
     expect(priceCall.url.searchParams.get('include_total_reserve_in_usd')).toBe('true');
     expect(snaps.map((s) => s.address)).toEqual([BONK, USDC]);
@@ -366,6 +410,7 @@ describe('buildSnapshots', () => {
     expect(bonk.at).toBe(NOW.toISOString());
     const expected = evaluate((await buildReport(env, BONK, NOW))!, NOW).reds;
     expect(bonk.reds).toBe(expected);
+    expect(bonk.priceUsd).toBeCloseTo(0.00000188, 8);
   });
 
   it('omits tokens whose report is null or throws, and uses the injected getter', async () => {

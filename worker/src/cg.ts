@@ -3,6 +3,8 @@ import { num } from './num';
 export interface Env {
   CG_API_KEY?: string;
   CG_BASE_URL?: string;
+  /** Header that carries the key. Defaults to the Pro header; a free Demo key uses 'x-cg-demo-api-key'. */
+  CG_KEY_HEADER?: string;
   RL?: RateLimit;
 }
 
@@ -14,6 +16,13 @@ export class UpstreamError extends Error {
     super(message);
     this.name = 'UpstreamError';
   }
+}
+
+/** Anything that is not already an UpstreamError (timeout, network) is reported as a gateway failure. */
+export function toUpstream(e: unknown): UpstreamError {
+  if (e instanceof UpstreamError) return e;
+  const timeout = e instanceof Error && (e.name === 'TimeoutError' || e.name === 'AbortError');
+  return new UpstreamError(timeout ? 504 : 502, timeout ? 'upstream timed out' : 'upstream unreachable');
 }
 
 const PRO_BASE = 'https://pro-api.coingecko.com/api/v3';
@@ -43,7 +52,7 @@ function request(env: Env, source: 'pro' | 'keyless', path: string, timeoutMs: n
   const signal = AbortSignal.timeout(timeoutMs);
   if (source === 'pro') {
     return fetch((env.CG_BASE_URL ?? PRO_BASE) + path, {
-      headers: { accept: 'application/json', 'x-cg-pro-api-key': env.CG_API_KEY ?? '' },
+      headers: { accept: 'application/json', [env.CG_KEY_HEADER ?? 'x-cg-pro-api-key']: env.CG_API_KEY ?? '' },
       signal,
     });
   }
@@ -108,6 +117,11 @@ export async function cgPriceAttrs(env: Env, addresses: string[], session = newS
 }
 
 export async function fetchPrices(env: Env, addresses: string[]): Promise<Record<string, number | null>> {
-  const attrs = await cgPriceAttrs(env, addresses);
+  let attrs: PriceAttrs;
+  try {
+    attrs = await cgPriceAttrs(env, addresses);
+  } catch (e) {
+    throw toUpstream(e);
+  }
   return Object.fromEntries(addresses.map((a) => [a, num(attrs.token_prices?.[a])]));
 }
