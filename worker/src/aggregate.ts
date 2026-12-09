@@ -79,6 +79,8 @@ export function mapPools(raw: unknown, mint = ''): {
   let total: number | null = null;
   let top: { pool: Json; reserve: number | null } | null = null;
   let oldest: { at: string; ms: number } | null = null;
+  let oldestAny: { at: string; ms: number } | null = null;
+  let sus: number | null = null;
   const baseId = `solana_${mint}`;
   const baseWindows: { h1: (TxWindow | null)[]; h24: (TxWindow | null)[] } = { h1: [], h24: [] };
 
@@ -87,16 +89,23 @@ export function mapPools(raw: unknown, mint = ''): {
     const reserve = num(a.reserve_in_usd);
     if (reserve !== null) total = (total ?? 0) + reserve;
     if (obj(obj(obj(pool.relationships).base_token).data).id === baseId) {
-      const t = obj(a.transactions);
-      baseWindows.h1.push(txWindow(t.h1));
-      baseWindows.h24.push(txWindow(t.h24));
+      // Dust pools are skipped for trades so wash trading there cannot mask dumping in the real pools.
+      if (reserve !== null && reserve >= MAJOR_POOL_MIN_RESERVE_USD) {
+        const t = obj(a.transactions);
+        baseWindows.h1.push(txWindow(t.h1));
+        baseWindows.h24.push(txWindow(t.h24));
+      }
+      // Highest count on the token's own pools; quote-side pairings are where scam pile-ons happen.
+      const reports = num(a.community_sus_report);
+      if (reports !== null) sus = Math.max(sus ?? 0, reports);
     }
     if (!top || (reserve ?? -Infinity) > (top.reserve ?? -Infinity)) top = { pool, reserve };
 
     const created = str(a.pool_created_at);
     const ms = created ? Date.parse(created) : NaN;
-    if (created && !Number.isNaN(ms) && reserve !== null && reserve >= MAJOR_POOL_MIN_RESERVE_USD) {
-      if (!oldest || ms < oldest.ms) oldest = { at: created, ms };
+    if (created && !Number.isNaN(ms)) {
+      if (!oldestAny || ms < oldestAny.ms) oldestAny = { at: created, ms };
+      if (reserve !== null && reserve >= MAJOR_POOL_MIN_RESERVE_USD && (!oldest || ms < oldest.ms)) oldest = { at: created, ms };
     }
   }
 
@@ -109,6 +118,7 @@ export function mapPools(raw: unknown, mint = ''): {
       address: str(a.address) ?? String(top.pool.id ?? '').replace(/^solana_/, ''),
       dex: typeof dexId === 'string' ? (dexNames.get(dexId) ?? null) : null,
       reserveUsd: top.reserve,
+      createdAt: str(a.pool_created_at),
       lockedLiquidityPct: null,
       h1: txWindow(tx.h1),
       h24: txWindow(tx.h24),
@@ -117,11 +127,11 @@ export function mapPools(raw: unknown, mint = ''): {
   return {
     poolCount: pools.length,
     totalReserveUsd: total,
-    oldestPoolCreatedAt: oldest?.at ?? null,
+    // With no major pool, the oldest pool of any size beats "unknown".
+    oldestPoolCreatedAt: (oldest ?? oldestAny)?.at ?? null,
     topPool,
     tx: { h1: sumWindows(baseWindows.h1), h24: sumWindows(baseWindows.h24) },
-    // Only the main pool's count: scam pools that pair against a big token would otherwise pile onto it.
-    susReports: top ? num(obj(top.pool.attributes).community_sus_report) : null,
+    susReports: sus,
   };
 }
 

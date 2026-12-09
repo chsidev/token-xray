@@ -130,6 +130,11 @@ function selling(r: XrayReport): Draft {
   const ratio = sells / Math.max(buys, 1);
   const status = higherIsWorse(ratio, THRESHOLDS.sellRatio);
   const counts = `${sells} sells to ${buys} buys`;
+  // Arbitrage and rebalancing flow on listed tokens can look like dumping; hold red at yellow.
+  if (status === 'red' && isListed(r)) {
+    const value = `${ratio.toFixed(1)}× more sells`;
+    return { status: 'yellow', sentence: `In ${label} there were ${counts}. Listed tokens often see swings like this.`, value };
+  }
   const sentence = {
     red: `In ${label} there were ${counts}, so people are dumping it.`,
     yellow: `In ${label} there were ${counts}, so sales are outpacing purchases.`,
@@ -154,7 +159,8 @@ function locked(r: XrayReport): Draft {
 
 /** Lock status only matters while a pool is young or its age is unknown. */
 function lockRelevant(r: XrayReport, now: Date): boolean {
-  const seconds = ageSeconds(r.liquidity.oldestPoolCreatedAt, now);
+  // The main pool's age, not the oldest pool's: a scammer's old dust pool must not hide a young main pool.
+  const seconds = ageSeconds(r.liquidity.topPool?.createdAt ?? null, now);
   return seconds === null || seconds < THRESHOLDS.lockRelevantDays * 86400;
 }
 

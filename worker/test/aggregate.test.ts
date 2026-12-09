@@ -295,7 +295,7 @@ describe('R44/R45: calibrated liquidity, tx and community', () => {
     });
     expect((await buildReport({}, BONK, NOW))!.liquidity.totalReserveUsd).toBe(100);
   });
-  it('susReports is the top pool value only', async () => {
+  it('susReports counts the base pools, not just the top one', async () => {
     stubFetch({
       ...noDetail,
       pools: poolsOf(
@@ -303,13 +303,10 @@ describe('R44/R45: calibrated liquidity, tx and community', () => {
         pool('scam', BONK, { reserve_in_usd: '2000', community_sus_report: 30 }),
       ),
     });
-    expect((await buildReport({}, BONK, NOW))!.community.susReports).toBe(4);
+    expect((await buildReport({}, BONK, NOW))!.community.susReports).toBe(30);
   });
-  it('susReports is null when the top pool has no count', async () => {
-    stubFetch({
-      ...noDetail,
-      pools: poolsOf(pool('top', BONK, { reserve_in_usd: '9000' }), pool('scam', BONK, { community_sus_report: 30 })),
-    });
+  it('susReports is null when no pool reports a count', async () => {
+    stubFetch({ ...noDetail, pools: poolsOf(pool('top', BONK, { reserve_in_usd: '9000' })) });
     expect((await buildReport({}, BONK, NOW))!.community.susReports).toBeNull();
   });
   it('tx sums only pools where this token is the base, skipping pools without windows', async () => {
@@ -334,6 +331,66 @@ describe('R44/R45: calibrated liquidity, tx and community', () => {
     const r = await buildReport({}, BONK, NOW);
     expect(r!.partial).toEqual(['pools']);
     expect(r!.liquidity.tx).toEqual({ h1: null, h24: null });
+  });
+});
+
+describe('R50-R53: pools that matter', () => {
+  const pool = (addr: string, base: string, reserve: string, extra: Record<string, unknown> = {}) => ({
+    id: `solana_${addr}`,
+    type: 'pool',
+    attributes: { address: addr, reserve_in_usd: reserve, ...extra },
+    relationships: { base_token: { data: { id: `solana_${base}`, type: 'token' } } },
+  });
+  const win = (b: number, s: number) => ({ buys: b, sells: s });
+  const run = (...data: unknown[]) => {
+    stubFetch({ pools: () => json({ data }), pool: () => json({ data: { attributes: {} } }) });
+    return buildReport({}, BONK, NOW);
+  };
+
+  it('R50: the top pool carries its own creation time', async () => {
+    const r = await run(
+      pool('old', BONK, '2000', { pool_created_at: '2020-01-01T00:00:00Z' }),
+      pool('top', BONK, '90000', { pool_created_at: '2026-12-08T00:00:00Z' }),
+    );
+    expect(r!.liquidity.topPool).toMatchObject({ address: 'top', createdAt: '2026-12-08T00:00:00Z' });
+    expect(r!.liquidity.oldestPoolCreatedAt).toBe('2020-01-01T00:00:00Z');
+  });
+  it('R50: createdAt is null when the top pool has no date', async () => {
+    expect((await run(pool('top', BONK, '90000')))!.liquidity.topPool!.createdAt).toBeNull();
+  });
+  it('R51: susReports is the max over base pools; a quote-side pool is ignored', async () => {
+    const r = await run(
+      pool('a', BONK, '9000', { community_sus_report: 4 }),
+      pool('b', BONK, '5000', { community_sus_report: 7 }),
+      pool('c', BONK, '3000', { community_sus_report: 2 }),
+      pool('quote', USDC, '99000', { community_sus_report: 99 }),
+    );
+    expect(r!.community.susReports).toBe(7);
+  });
+  it('R51: susReports is null when no base pool reports a count', async () => {
+    const r = await run(pool('a', BONK, '9000'), pool('quote', USDC, '99000', { community_sus_report: 99 }));
+    expect(r!.community.susReports).toBeNull();
+  });
+  it('R52: tx excludes base pools under the major reserve', async () => {
+    const r = await run(
+      pool('real', BONK, '5000', { transactions: { h1: win(10, 30), h24: win(100, 300) } }),
+      pool('dust', BONK, '200', { transactions: { h1: win(500, 0), h24: win(500, 0) } }),
+    );
+    expect(r!.liquidity.tx).toEqual({ h1: win(10, 30), h24: win(100, 300) });
+  });
+  it('R53: with no major pool, age falls back to the oldest pool of any size', async () => {
+    const r = await run(
+      pool('a', BONK, '286', { pool_created_at: '2026-12-09T11:50:00Z' }),
+      pool('b', BONK, '10', { pool_created_at: '2026-12-09T11:40:00Z' }),
+    );
+    expect(r!.liquidity.oldestPoolCreatedAt).toBe('2026-12-09T11:40:00Z');
+  });
+  it('R53: a major pool still wins over an older dust pool', async () => {
+    const r = await run(
+      pool('a', BONK, '5000', { pool_created_at: '2026-06-01T00:00:00Z' }),
+      pool('b', BONK, '10', { pool_created_at: '2020-01-01T00:00:00Z' }),
+    );
+    expect(r!.liquidity.oldestPoolCreatedAt).toBe('2026-06-01T00:00:00Z');
   });
 });
 

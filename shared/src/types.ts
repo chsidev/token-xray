@@ -55,6 +55,8 @@ export type XrayReport = {
       address: string;
       dex: string | null;
       reserveUsd: number | null;
+      /** When the top pool opened; null when unknown. */
+      createdAt: string | null;
       lockedLiquidityPct: number | null;
       h1: TxWindow | null;
       h24: TxWindow | null;
