@@ -5,6 +5,7 @@ import type { PropsWithChildren, ReactNode } from 'react'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 
 import { ClusterProvider, useAppCluster } from '@/features/cluster/data-access/cluster-provider'
+import { AuthProvider } from '@/features/wallet/data-access/auth-provider'
 import { colors } from '@/theme/tokens'
 
 // What the wallet app shows when it asks the person to approve. The uri follows the template's
@@ -29,7 +30,7 @@ function AppWalletProvider({ children }: PropsWithChildren) {
 
   return (
     <MobileWalletProvider cluster={cluster} identity={identity}>
-      {children}
+      <AuthProvider>{children}</AuthProvider>
     </MobileWalletProvider>
   )
 }
