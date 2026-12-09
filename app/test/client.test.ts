@@ -10,7 +10,7 @@ const report = {
   address: USDC,
   community: { susReports: 0 },
   fetchedAt: '2026-12-09T12:00:00Z',
-  liquidity: { oldestPoolCreatedAt: null, poolCount: 0, topPool: null, totalReserveUsd: null },
+  liquidity: { oldestPoolCreatedAt: null, poolCount: 0, topPool: null, totalReserveUsd: null, tx: { h1: null, h24: null } },
   partial: [],
   resolvedFrom: 'token',
   security: {},

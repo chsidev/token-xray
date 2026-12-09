@@ -54,11 +54,18 @@ function txWindow(x: unknown): TxWindow | null {
   return buys === null || sells === null ? null : { buys, sells };
 }
 
-export function mapPools(raw: unknown): {
+/** Sums buys/sells over the pools that report a window; null when none do. */
+function sumWindows(windows: (TxWindow | null)[]): TxWindow | null {
+  const seen = windows.filter((w): w is TxWindow => w !== null);
+  return seen.length === 0 ? null : { buys: seen.reduce((n, w) => n + w.buys, 0), sells: seen.reduce((n, w) => n + w.sells, 0) };
+}
+
+export function mapPools(raw: unknown, mint = ''): {
   poolCount: number;
   totalReserveUsd: number | null;
   oldestPoolCreatedAt: string | null;
   topPool: NonNullable<XrayReport['liquidity']['topPool']> | null;
+  tx: XrayReport['liquidity']['tx'];
   susReports: number | null;
 } {
   const body = obj(raw) as Raw;
@@ -70,16 +77,20 @@ export function mapPools(raw: unknown): {
   }
 
   let total: number | null = null;
-  let sus: number | null = null;
   let top: { pool: Json; reserve: number | null } | null = null;
   let oldest: { at: string; ms: number } | null = null;
+  const baseId = `solana_${mint}`;
+  const baseWindows: { h1: (TxWindow | null)[]; h24: (TxWindow | null)[] } = { h1: [], h24: [] };
 
   for (const pool of pools) {
     const a = obj(pool.attributes);
     const reserve = num(a.reserve_in_usd);
     if (reserve !== null) total = (total ?? 0) + reserve;
-    const reports = num(a.community_sus_report);
-    if (reports !== null) sus = (sus ?? 0) + reports;
+    if (obj(obj(obj(pool.relationships).base_token).data).id === baseId) {
+      const t = obj(a.transactions);
+      baseWindows.h1.push(txWindow(t.h1));
+      baseWindows.h24.push(txWindow(t.h24));
+    }
     if (!top || (reserve ?? -Infinity) > (top.reserve ?? -Infinity)) top = { pool, reserve };
 
     const created = str(a.pool_created_at);
@@ -108,7 +119,9 @@ export function mapPools(raw: unknown): {
     totalReserveUsd: total,
     oldestPoolCreatedAt: oldest?.at ?? null,
     topPool,
-    susReports: sus,
+    tx: { h1: sumWindows(baseWindows.h1), h24: sumWindows(baseWindows.h24) },
+    // Only the main pool's count: scam pools that pair against a big token would otherwise pile onto it.
+    susReports: top ? num(obj(top.pool.attributes).community_sus_report) : null,
   };
 }
 
@@ -120,6 +133,7 @@ export function mapPrice(attrs: PriceAttrs, address: string) {
   return {
     priceUsd: num(attrs.token_prices?.[address]),
     change24hPct: num(attrs.h24_price_change_percentage?.[address]),
+    totalReserveUsd: num(attrs.total_reserve_in_usd?.[address]),
   };
 }
 
@@ -167,8 +181,8 @@ async function assemble(
   if (price.status === 'rejected') partial.push('price');
 
   const infoMapped = info.status === 'fulfilled' ? mapInfo(info.value) : EMPTY_INFO;
-  const poolsMapped = pools.status === 'fulfilled' ? mapPools(pools.value) : null;
-  const priceMapped = price.status === 'fulfilled' ? mapPrice(price.value, mint) : { priceUsd: null, change24hPct: null };
+  const poolsMapped = pools.status === 'fulfilled' ? mapPools(pools.value, mint) : null;
+  const priceMapped = price.status === 'fulfilled' ? mapPrice(price.value, mint) : { priceUsd: null, change24hPct: null, totalReserveUsd: null };
 
   // Second wave: top-pool detail, and token details only when `info` did not supply a name.
   // Upstream-supplied ids only go into a path once they look like an address.
@@ -201,9 +215,11 @@ async function assemble(
     },
     security: infoMapped.security,
     liquidity: {
-      totalReserveUsd: poolsMapped?.totalReserveUsd ?? null,
+      // CoinGecko's own total is sane; the pool sum is inflated by manipulated pools, so it is only a fallback.
+      totalReserveUsd: priceMapped.totalReserveUsd ?? poolsMapped?.totalReserveUsd ?? null,
       oldestPoolCreatedAt: poolsMapped?.oldestPoolCreatedAt ?? null,
       poolCount: poolsMapped?.poolCount ?? 0,
+      tx: poolsMapped?.tx ?? { h1: null, h24: null },
       topPool: poolsMapped?.topPool ? { ...poolsMapped.topPool, lockedLiquidityPct: locked } : null,
     },
     community: { susReports: poolsMapped?.susReports ?? null },

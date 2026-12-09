@@ -96,12 +96,14 @@ describe('buildReport', () => {
       holdersCount: 1015320,
     });
     expect(r!.security.gtScore).toBeCloseTo(56.65, 1);
-    expect(r!.liquidity.totalReserveUsd).toBeCloseTo(399667.4705, 3);
+    // CoinGecko's own total from the simple-price call, not the pool sum (399,667).
+    expect(r!.liquidity.totalReserveUsd).toBeCloseTo(1308660.8749, 3);
     expect(r!.liquidity.poolCount).toBe(3);
     expect(r!.liquidity.oldestPoolCreatedAt).toMatch(/^20\d\d-/);
     expect(r!.liquidity.topPool).toMatchObject({ address: '31p1hptjhFo6ZD8oBqkfutNXQKGGPyi7YcEAfsyKW777', dex: 'Meteora', reserveUsd: 184672.9847, lockedLiquidityPct: 0 });
     expect(r!.liquidity.topPool!.h1).toEqual({ buys: 7, sells: 24 });
     expect(r!.liquidity.topPool!.h24).toEqual({ buys: 529, sells: 658 });
+    expect(r!.liquidity.tx).toEqual({ h1: { buys: 215, sells: 81 }, h24: { buys: 4892, sells: 4828 } });
     expect(r!.community.susReports).toBe(0);
   });
 
@@ -138,6 +140,7 @@ describe('buildReport', () => {
           included: [{ id: 'orca', type: 'dex', attributes: { name: 'Orca' } }],
         }),
       pool: () => json({ data: { attributes: {} } }),
+      price: () => json({ data: { attributes: { token_prices: { [BONK]: '1' } } } }),
     });
     const r = await buildReport({}, BONK, NOW);
     expect(r!.liquidity.topPool!.address).toBe('big');
@@ -219,8 +222,8 @@ describe('buildReport', () => {
     stubFetch({ pools: () => json({}, 500) });
     const r = await buildReport({}, BONK, NOW);
     expect(r!.partial).toEqual(['pools']);
-    expect(r!.liquidity.totalReserveUsd).toBeNull();
     expect(r!.liquidity.topPool).toBeNull();
+    expect(r!.liquidity.tx).toEqual({ h1: null, h24: null });
     expect(r!.security.mintAuthority).toBe('no');
   });
 
@@ -244,11 +247,11 @@ describe('buildReport', () => {
     stubFetch({ pools: () => json({ data: [] }) });
     const r = await buildReport({}, BONK, NOW);
     expect(r!.partial).toEqual([]);
-    expect(r!.liquidity).toEqual({
-      totalReserveUsd: null,
+    expect(r!.liquidity).toMatchObject({
       oldestPoolCreatedAt: null,
       poolCount: 0,
       topPool: null,
+      tx: { h1: null, h24: null },
     });
   });
 
@@ -256,6 +259,81 @@ describe('buildReport', () => {
     const calls = stubFetch();
     await buildReport({}, BONK, NOW);
     expect(calls).toHaveLength(4);
+  });
+});
+
+describe('R44/R45: calibrated liquidity, tx and community', () => {
+  const pool = (addr: string, base: string, extra: Record<string, unknown> = {}) => ({
+    id: `solana_${addr}`,
+    type: 'pool',
+    attributes: { address: addr, reserve_in_usd: '5000', pool_created_at: '2026-06-01T00:00:00Z', ...extra },
+    relationships: { base_token: { data: { id: `solana_${base}`, type: 'token' } }, dex: { data: { id: 'orca', type: 'dex' } } },
+  });
+  const win = (b: number, s: number) => ({ buys: b, sells: s });
+  const poolsOf = (...data: unknown[]) => () => json({ data, included: [] });
+  const noDetail = { pool: () => json({ data: { attributes: {} } }) };
+
+  it('prefers the simple-price total_reserve_in_usd over the pool sum', async () => {
+    stubFetch();
+    const r = await buildReport({}, USDC, NOW);
+    expect(r!.liquidity.totalReserveUsd).toBeCloseTo(298639915.1158, 3);
+    expect(r!.liquidity.totalReserveUsd).toBeGreaterThan(100_000_000); // the pool sum is only ~61.6M
+  });
+  it('falls back to the pool sum when the price call has no total', async () => {
+    stubFetch({
+      ...noDetail,
+      price: () => json({ data: { attributes: { token_prices: { [BONK]: '1' } } } }),
+      pools: poolsOf(pool('a', BONK, { reserve_in_usd: '100' }), pool('b', BONK, { reserve_in_usd: '50' })),
+    });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.totalReserveUsd).toBe(150);
+  });
+  it('falls back when the price total does not parse', async () => {
+    stubFetch({
+      ...noDetail,
+      price: () => json({ data: { attributes: { total_reserve_in_usd: { [BONK]: 'nope' } } } }),
+      pools: poolsOf(pool('a', BONK, { reserve_in_usd: '100' })),
+    });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.totalReserveUsd).toBe(100);
+  });
+  it('susReports is the top pool value only', async () => {
+    stubFetch({
+      ...noDetail,
+      pools: poolsOf(
+        pool('top', BONK, { reserve_in_usd: '9000', community_sus_report: 4 }),
+        pool('scam', BONK, { reserve_in_usd: '2000', community_sus_report: 30 }),
+      ),
+    });
+    expect((await buildReport({}, BONK, NOW))!.community.susReports).toBe(4);
+  });
+  it('susReports is null when the top pool has no count', async () => {
+    stubFetch({
+      ...noDetail,
+      pools: poolsOf(pool('top', BONK, { reserve_in_usd: '9000' }), pool('scam', BONK, { community_sus_report: 30 })),
+    });
+    expect((await buildReport({}, BONK, NOW))!.community.susReports).toBeNull();
+  });
+  it('tx sums only pools where this token is the base, skipping pools without windows', async () => {
+    stubFetch({
+      ...noDetail,
+      pools: poolsOf(
+        pool('a', BONK, { transactions: { h1: win(10, 4), h24: win(100, 40) } }),
+        pool('b', BONK, { transactions: { h1: win(5, 1), h24: win(50, 10) } }),
+        pool('quote', USDC, { transactions: { h1: win(999, 999), h24: win(999, 999) } }),
+        pool('nowin', BONK, {}),
+        pool('half', BONK, { transactions: { h1: win(1, 1) } }),
+      ),
+    });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.tx).toEqual({ h1: win(16, 6), h24: win(150, 50) });
+  });
+  it('tx windows are null when no base pool reports one', async () => {
+    stubFetch({ ...noDetail, pools: poolsOf(pool('quote', USDC, { transactions: { h1: win(9, 9), h24: win(9, 9) } })) });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.tx).toEqual({ h1: null, h24: null });
+  });
+  it('tx is null when the pools call failed, and pools is partial', async () => {
+    stubFetch({ pools: () => json({}, 500) });
+    const r = await buildReport({}, BONK, NOW);
+    expect(r!.partial).toEqual(['pools']);
+    expect(r!.liquidity.tx).toEqual({ h1: null, h24: null });
   });
 });
 

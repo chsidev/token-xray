@@ -49,6 +49,8 @@ export type XrayReport = {
     totalReserveUsd: number | null;
     oldestPoolCreatedAt: string | null;
     poolCount: number;
+    /** Trades summed over the returned pools whose base token is this token; null when no pool reports a window. */
+    tx: { h1: TxWindow | null; h24: TxWindow | null };
     topPool: {
       address: string;
       dex: string | null;

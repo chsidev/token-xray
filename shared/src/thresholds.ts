@@ -7,6 +7,8 @@ export const THRESHOLDS = {
   lockedPctYellowBelow: 50,
   trust: { red: 30, yellow: 60 },
   issuerMinGtScore: 80,
+  /** The liquidity-lock check only matters for pools younger than this many days (or of unknown age). */
+  lockRelevantDays: 30,
   alertDrop: { liquidity: 0.3, price: 0.3 },
   /** Below this many trades in the last hour, selling falls back to the 24h window. */
   minHourlyTrades: 20,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHECK_TITLES, evaluate, type Check, type CheckId, type XrayReport } from '../src';
+import { CHECK_TITLES, evaluate, isListed, type Check, type CheckId, type XrayReport } from '../src';
 
 const NOW = new Date('2026-12-09T12:00:00Z');
 const H = 3600_000;
@@ -27,6 +27,7 @@ function baseReport(): XrayReport {
       totalReserveUsd: 600_000,
       oldestPoolCreatedAt: ago(90 * D),
       poolCount: 3,
+      tx: { h1: { buys: 100, sells: 80 }, h24: { buys: 1000, sells: 900 } },
       topPool: {
         address: 'Pool',
         dex: 'raydium',
@@ -46,6 +47,13 @@ function with_(f: (r: XrayReport) => void): XrayReport {
   return r;
 }
 
+/** A report whose oldest pool is young, so the lock check applies. */
+const young = (f: (r: XrayReport) => void = () => {}): XrayReport =>
+  with_((r) => {
+    r.liquidity.oldestPoolCreatedAt = ago(10 * D);
+    f(r);
+  });
+
 const get = (r: XrayReport, id: CheckId): Check => {
   const c = evaluate(r, NOW).checks.find((x) => x.id === id);
   if (!c) throw new Error(`missing ${id}`);
@@ -59,7 +67,7 @@ describe('evaluate: overall', () => {
   it('all green', () => {
     const v = evaluate(baseReport(), NOW);
     expect(v.headline).toBe('No red flags found');
-    expect(v.subline).toBe('All 11 checks found nothing worrying');
+    expect(v.subline).toBe('All 10 checks found nothing worrying');
     expect(v.reds).toBe(0);
     expect(v.yellows).toBe(0);
     expect(v.unknowns).toBe(0);
@@ -76,16 +84,16 @@ describe('evaluate: overall', () => {
       ['holders', 'Do a few wallets own most of it?'],
       ['dev', 'Does the creator hold a lot?'],
       ['selling', 'Are people dumping it?'],
-      ['locked', 'Is the liquidity locked?'],
       ['trust', 'GeckoTerminal trust score'],
       ['community', 'Community reports'],
     ]);
   });
-  it('CHECK_TITLES lists the same checks in the same order, before any data', () => {
-    expect(CHECK_TITLES).toEqual(evaluate(baseReport(), NOW).checks.map(({ id, title }) => ({ id, title })));
+  it('CHECK_TITLES lists every possible check in order, before any data', () => {
+    expect(CHECK_TITLES).toEqual(evaluate(young(), NOW).checks.map(({ id, title }) => ({ id, title })));
+    expect(CHECK_TITLES).toHaveLength(11);
   });
   it('sources', () => {
-    const src = Object.fromEntries(evaluate(baseReport(), NOW).checks.map((c) => [c.id, c.source]));
+    const src = Object.fromEntries(evaluate(young(), NOW).checks.map((c) => [c.id, c.source]));
     for (const id of ['mint', 'freeze', 'honeypot', 'holders', 'dev', 'trust']) expect(src[id]).toBe('GeckoTerminal token info');
     for (const id of ['liquidity', 'age', 'selling', 'locked']) expect(src[id]).toBe('GeckoTerminal pools');
     expect(src.community).toBe('GeckoTerminal community');
@@ -177,7 +185,7 @@ describe('evaluate: overall', () => {
         r.liquidity.totalReserveUsd = 999_999_999_999;
         r.liquidity.oldestPoolCreatedAt = ago(1000);
         r.liquidity.topPool!.lockedLiquidityPct = 0;
-        r.liquidity.topPool!.h1 = { buys: 1_000_000, sells: 9_999_999 };
+        r.liquidity.tx.h1 = { buys: 1_000_000, sells: 9_999_999 };
         r.community.susReports = 12345;
       }),
       with_((r) => {
@@ -191,7 +199,7 @@ describe('evaluate: overall', () => {
         r.liquidity.totalReserveUsd = 20_000;
         r.liquidity.oldestPoolCreatedAt = ago(3 * D);
         r.liquidity.topPool!.lockedLiquidityPct = 20;
-        r.liquidity.topPool!.h1 = { buys: 40, sells: 50 };
+        r.liquidity.tx.h1 = { buys: 40, sells: 50 };
         r.community.susReports = 1;
       }),
       with_((r) => {
@@ -202,6 +210,36 @@ describe('evaluate: overall', () => {
         r.community.susReports = null;
       }),
     ];
+    const listed = (f: (r: XrayReport) => void = () => {}) =>
+      with_((r) => {
+        r.token.coingeckoCoinId = 'usd-coin';
+        r.security.gtVerified = true;
+        f(r);
+      });
+    reports.push(
+      // listed: capped holders, contextual community copy, old pool (locked omitted)
+      listed((r) => {
+        r.security.top10Pct = 99.9;
+        r.community.susReports = 12345;
+        r.liquidity.oldestPoolCreatedAt = ago(400 * D);
+      }),
+      // listed with a young pool: locked present, extreme counts
+      listed((r) => {
+        r.security.top10Pct = 64.7;
+        r.community.susReports = 1;
+        r.liquidity.oldestPoolCreatedAt = ago(2 * D);
+        r.liquidity.tx = { h1: { buys: 1, sells: 5_000_000 }, h24: null };
+      }),
+      // non-listed, young, thin hour so the 24h wording is used, huge community count
+      with_((r) => {
+        r.liquidity.oldestPoolCreatedAt = ago(1000);
+        r.liquidity.tx = { h1: { buys: 1, sells: 2 }, h24: { buys: 9_999_999, sells: 99_999_999 } };
+        r.community.susReports = 999_999;
+        r.security.top10Pct = 99.99;
+      }),
+      // locked omitted for an old pool
+      baseReport(),
+    );
     for (const r of reports) {
       const v = evaluate(r, NOW);
       for (const text of [v.headline, v.subline, ...v.checks.flatMap((c) => [c.sentence, c.title, c.value])]) {
@@ -223,7 +261,7 @@ describe('not enough data', () => {
   it('all unknown', () => {
     const r = with_((r) => {
       r.security = { ...r.security, mintAuthority: null, freezeAuthority: null, isHoneypot: null, gtScore: null, developerHoldingPct: null, top10Pct: null };
-      r.liquidity = { ...r.liquidity, totalReserveUsd: null, oldestPoolCreatedAt: null, topPool: null };
+      r.liquidity = { ...r.liquidity, totalReserveUsd: null, oldestPoolCreatedAt: null, topPool: null, tx: { h1: null, h24: null } };
       r.community.susReports = null;
     });
     const v = evaluate(r, NOW);
@@ -275,11 +313,14 @@ describe('bad numbers are never graded', () => {
     ['liquidity', (r, v) => (r.liquidity.totalReserveUsd = v)],
     ['holders', (r, v) => (r.security.top10Pct = v)],
     ['dev', (r, v) => (r.security.developerHoldingPct = v)],
-    ['locked', (r, v) => (r.liquidity.topPool!.lockedLiquidityPct = v)],
+    ['locked', (r, v) => {
+      r.liquidity.oldestPoolCreatedAt = ago(D);
+      r.liquidity.topPool!.lockedLiquidityPct = v;
+    }],
     ['trust', (r, v) => (r.security.gtScore = v)],
     ['community', (r, v) => (r.community.susReports = v)],
-    ['selling', (r, v) => (r.liquidity.topPool!.h1 = { buys: v, sells: 50 })],
-    ['selling', (r, v) => (r.liquidity.topPool!.h1 = { buys: 50, sells: v })],
+    ['selling', (r, v) => (r.liquidity.tx.h1 = { buys: v, sells: 50 })],
+    ['selling', (r, v) => (r.liquidity.tx.h1 = { buys: 50, sells: v })],
   ];
   it.each(cases.flatMap(([id, set]) => [NaN, Infinity, -Infinity, -1].map((v) => [id, set, v] as const)))(
     '%# %s is unknown',
@@ -287,7 +328,7 @@ describe('bad numbers are never graded', () => {
       const r = with_((r) => {
         set(r, v);
         // selling falls back to h24 when h1 is thin; make h24 unusable too
-        r.liquidity.topPool!.h24 = null;
+        r.liquidity.tx.h24 = null;
       });
       expect(get(r, id)).toMatchObject({ status: 'unknown', sentence: UNKNOWN, value: '—' });
     },
@@ -296,7 +337,7 @@ describe('bad numbers are never graded', () => {
 
 describe('copy stays true to the numbers', () => {
   it('selling 150/100 does not claim sales are not ahead', () => {
-    const c = get(with_((r) => (r.liquidity.topPool!.h1 = { buys: 100, sells: 150 })), 'selling');
+    const c = get(with_((r) => (r.liquidity.tx.h1 = { buys: 100, sells: 150 })), 'selling');
     expect(c.status).toBe('green');
     expect(c.sentence).toBe('In the last hour there were 150 sells to 100 buys, slightly more sells than buys.');
   });
@@ -305,9 +346,9 @@ describe('copy stays true to the numbers', () => {
     expect(c.sentence).toContain('not outpacing');
   });
   it('locked sentences name the main pool and do not overpromise', () => {
-    const g = get(baseReport(), 'locked');
+    const g = get(young(), 'locked');
     expect(g.sentence).toBe("95.0% of the main pool's liquidity is locked, so that part can't be pulled out for now.");
-    const y = get(with_((r) => (r.liquidity.topPool!.lockedLiquidityPct = 20)), 'locked');
+    const y = get(young((r) => (r.liquidity.topPool!.lockedLiquidityPct = 20)), 'locked');
     expect(y.sentence).toBe("Only 20.0% of the main pool's liquidity is locked; the rest could be pulled out.");
   });
   it('holders sentence carries the exchange/pool caveat at every level', () => {
@@ -446,8 +487,8 @@ describe('holders / dev', () => {
 describe('selling', () => {
   const sell = (h1: { buys: number; sells: number } | null, h24: { buys: number; sells: number } | null) =>
     get(with_((r) => {
-      r.liquidity.topPool!.h1 = h1;
-      r.liquidity.topPool!.h24 = h24;
+      r.liquidity.tx.h1 = h1;
+      r.liquidity.tx.h24 = h24;
     }), 'selling');
   it('h1 301/100 is red', () => {
     expect(sell({ buys: 100, sells: 301 }, null)).toMatchObject({ status: 'red', value: '3.0× more sells' });
@@ -473,7 +514,7 @@ describe('selling', () => {
   });
   it('empty window or no pool is unknown', () => {
     expect(sell({ buys: 0, sells: 0 }, { buys: 0, sells: 0 })).toMatchObject({ status: 'unknown', value: '—' });
-    expect(get(with_((r) => (r.liquidity.topPool = null)), 'selling').status).toBe('unknown');
+    expect(get(with_((r) => (r.liquidity.tx = { h1: null, h24: null })), 'selling').status).toBe('unknown');
   });
   it('zero buys does not divide by zero', () => {
     expect(sell({ buys: 0, sells: 25 }, null).status).toBe('red');
@@ -485,11 +526,11 @@ describe('selling', () => {
 
 describe('locked / trust / community', () => {
   it('locked', () => {
-    const s = (n: number | null) => get(with_((r) => (r.liquidity.topPool!.lockedLiquidityPct = n)), 'locked');
+    const s = (n: number | null) => get(young((r) => (r.liquidity.topPool!.lockedLiquidityPct = n)), 'locked');
     expect(s(49.9).status).toBe('yellow');
     expect(s(50).status).toBe('green');
     expect(s(null)).toMatchObject({ status: 'unknown', value: '—' });
-    expect(get(with_((r) => (r.liquidity.topPool = null)), 'locked').status).toBe('unknown');
+    expect(get(young((r) => (r.liquidity.topPool = null)), 'locked').status).toBe('unknown');
     expect(s(95).value).toBe('95.0%');
   });
   it('trust', () => {
@@ -501,8 +542,131 @@ describe('locked / trust / community', () => {
   it('community', () => {
     const s = (n: number | null) => get(with_((r) => (r.community.susReports = n)), 'community');
     expect(s(0)).toMatchObject({ status: 'green', value: '0 reports' });
-    expect(s(1)).toMatchObject({ status: 'yellow', value: '1 report' });
-    expect(s(2)).toMatchObject({ status: 'yellow', value: '2 reports' });
+    expect(s(1)).toMatchObject({ status: 'yellow', value: '1 report', sentence: '1 person reported its main pool as suspicious on GeckoTerminal.' });
+    expect(s(2)).toMatchObject({ status: 'yellow', value: '2 reports', sentence: '2 people reported its main pool as suspicious on GeckoTerminal.' });
     expect(s(null).status).toBe('unknown');
+  });
+});
+
+describe('R42: lock check only for young or unknown-age pools', () => {
+  const ids = (r: XrayReport) => evaluate(r, NOW).checks.map((c) => c.id);
+  it('omits locked for a 6 month old pool and uses the real length everywhere', () => {
+    const r = with_((r) => (r.liquidity.oldestPoolCreatedAt = ago(180 * D)));
+    const v = evaluate(r, NOW);
+    expect(ids(r)).not.toContain('locked');
+    expect(v.checks).toHaveLength(10);
+    expect(v.subline).toBe('All 10 checks found nothing worrying');
+  });
+  it('includes locked for a 10 day old pool and for an unknown age', () => {
+    expect(ids(with_((r) => (r.liquidity.oldestPoolCreatedAt = ago(10 * D))))).toContain('locked');
+    expect(ids(with_((r) => (r.liquidity.oldestPoolCreatedAt = null)))).toContain('locked');
+  });
+  it('the 30 day boundary: 29 days in, 30 days out', () => {
+    expect(ids(with_((r) => (r.liquidity.oldestPoolCreatedAt = ago(29 * D))))).toContain('locked');
+    expect(ids(with_((r) => (r.liquidity.oldestPoolCreatedAt = ago(30 * D))))).not.toContain('locked');
+  });
+  it('"Not enough data" counts against the real length', () => {
+    const r = with_((r) => {
+      r.security.mintAuthority = null;
+      r.security.freezeAuthority = null;
+      r.security.isHoneypot = null;
+      r.liquidity.totalReserveUsd = null;
+      r.security.top10Pct = null;
+      r.liquidity.oldestPoolCreatedAt = ago(90 * D);
+    });
+    const v = evaluate(r, NOW);
+    expect([v.checks.length, v.unknowns, v.headline, v.subline]).toEqual([10, 5, 'No red flags found', "5 we couldn't check"]);
+    r.security.developerHoldingPct = null;
+    expect(evaluate(r, NOW)).toMatchObject({ headline: 'Not enough data', subline: "We couldn't check 6 of 10 things." });
+  });
+});
+
+describe('R43: listed tokens', () => {
+  const listed = (f: (r: XrayReport) => void = () => {}) =>
+    with_((r) => {
+      r.token.coingeckoCoinId = 'jupiter';
+      r.security.gtVerified = true;
+      f(r);
+    });
+  it('isListed matches the issuer predicate', () => {
+    expect(isListed(listed())).toBe(true);
+    expect(isListed(with_((r) => ((r.token.coingeckoCoinId = 'x'), (r.security.gtScore = 80))))).toBe(true);
+    expect(isListed(with_((r) => (r.security.gtVerified = true)))).toBe(false);
+    expect(isListed(baseReport())).toBe(false);
+  });
+  it('top10 64.7 is yellow with the listed sentence for a listed token, red otherwise', () => {
+    const c = get(listed((r) => (r.security.top10Pct = 64.7)), 'holders');
+    expect(c).toMatchObject({
+      status: 'yellow',
+      sentence: 'The top 10 wallets hold 64.7%. For a listed token these are often exchanges and treasuries.',
+    });
+    expect(get(with_((r) => (r.security.top10Pct = 64.7)), 'holders').status).toBe('red');
+  });
+  it('listed holders below the red line keep the normal rule', () => {
+    expect(get(listed((r) => (r.security.top10Pct = 20)), 'holders').status).toBe('green');
+  });
+  it('listed with 11 reports is green with context; non-listed with 1 is yellow', () => {
+    expect(get(listed((r) => (r.community.susReports = 11)), 'community')).toMatchObject({
+      status: 'green',
+      sentence: '11 people reported its main pool. Reports are common on widely traded tokens.',
+    });
+    expect(get(with_((r) => (r.community.susReports = 1)), 'community').status).toBe('yellow');
+  });
+  it('listed with 0 reports stays green', () => {
+    expect(get(listed(), 'community').status).toBe('green');
+  });
+});
+
+describe('R44: selling from summed base-pool windows', () => {
+  const sell = (tx: XrayReport['liquidity']['tx']) => get(with_((r) => (r.liquidity.tx = tx)), 'selling');
+  it('h1 420 buys / 231 sells is green', () => {
+    expect(sell({ h1: { buys: 420, sells: 231 }, h24: null }).status).toBe('green');
+  });
+  it('thin h1 uses h24', () => {
+    const c = sell({ h1: { buys: 3, sells: 4 }, h24: { buys: 100, sells: 400 } });
+    expect(c.status).toBe('red');
+    expect(c.sentence).toContain('24 hours');
+  });
+  it('tx entirely null is unknown even when the top pool has windows', () => {
+    expect(sell({ h1: null, h24: null })).toMatchObject({ status: 'unknown', value: '—' });
+  });
+});
+
+describe('R46: age copy', () => {
+  it('names the oldest active trading pool', () => {
+    const at = (ms: number) => get(with_((r) => (r.liquidity.oldestPoolCreatedAt = ago(ms))), 'age').sentence;
+    expect(at(3 * 60_000)).toBe('Its oldest active trading pool opened 3 minutes ago, and brand-new tokens are the riskiest.');
+    expect(at(3 * D)).toBe('Its oldest active trading pool opened 3 days ago, so it has little track record.');
+    expect(at(215 * D)).toBe('Its oldest active trading pool opened 7 months ago.');
+    expect(at(10_000)).toBe('Its oldest active trading pool opened just now, and brand-new tokens are the riskiest.');
+  });
+});
+
+describe('calibration on realistic tokens', () => {
+  it('USDC reads as 3 things to watch, yellow, with no lock check', () => {
+    const r = with_((r) => {
+      r.token = { ...r.token, name: 'USD Coin', symbol: 'USDC', coingeckoCoinId: 'usd-coin' };
+      r.security = { ...r.security, mintAuthority: 'yes', freezeAuthority: 'yes', gtVerified: true, gtScore: 79.2, top10Pct: 42.7, developerHoldingPct: 0 };
+      r.liquidity.totalReserveUsd = 297_841_442;
+      r.liquidity.oldestPoolCreatedAt = ago(215 * D);
+      r.liquidity.topPool!.lockedLiquidityPct = 0;
+      r.liquidity.tx = { h1: { buys: 4000, sells: 3900 }, h24: { buys: 90_000, sells: 88_000 } };
+      r.community.susReports = 13;
+    });
+    const v = evaluate(r, NOW);
+    expect(v).toMatchObject({ headline: '3 things to watch', tone: 'yellow', reds: 0, yellows: 3 });
+    expect(v.checks.map((c) => c.id)).not.toContain('locked');
+  });
+  it('a fresh pump token still gets at least 2 red flags', () => {
+    const r = with_((r) => {
+      r.security = { ...r.security, gtVerified: false, gtScore: 20, top10Pct: 38 };
+      r.liquidity.totalReserveUsd = 3072;
+      r.liquidity.oldestPoolCreatedAt = ago(3 * 60_000);
+      r.liquidity.topPool!.lockedLiquidityPct = 0;
+      r.community.susReports = 1;
+    });
+    const v = evaluate(r, NOW);
+    expect(v.reds).toBeGreaterThanOrEqual(2);
+    expect(v.tone).toBe('red');
   });
 });

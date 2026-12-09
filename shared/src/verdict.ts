@@ -28,7 +28,8 @@ function lowerIsWorse(n: number, t: { red: number; yellow: number }): Status {
   return n < t.red ? 'red' : n < t.yellow ? 'yellow' : 'green';
 }
 
-function isIssuerStyle(r: XrayReport): boolean {
+/** A widely recognised token: CoinGecko lists it and GeckoTerminal verifies it or scores it highly. */
+export function isListed(r: XrayReport): boolean {
   return r.token.coingeckoCoinId !== null && (r.security.gtVerified === true || (r.security.gtScore ?? 0) >= THRESHOLDS.issuerMinGtScore);
 }
 
@@ -36,7 +37,7 @@ function isIssuerStyle(r: XrayReport): boolean {
 function authorityCheck(raw: string | null, r: XrayReport, copy: { green: string; red: string }): Draft {
   if (raw === null || raw === '') return unknown();
   if (raw === 'no') return { status: 'green', sentence: copy.green, value: 'Revoked' };
-  if (isIssuerStyle(r)) return { status: 'yellow', sentence: ISSUER_SENTENCE, value: 'Enabled' };
+  if (isListed(r)) return { status: 'yellow', sentence: ISSUER_SENTENCE, value: 'Enabled' };
   return { status: 'red', sentence: copy.red, value: 'Enabled' };
 }
 
@@ -79,26 +80,26 @@ function age(r: XrayReport, now: Date): Draft {
   if (seconds === null) return unknown();
   const value = formatAge(r.liquidity.oldestPoolCreatedAt, now);
   const hours = seconds / 3600;
+  const ago = value === 'just now' ? value : `${value} ago`;
   const status = lowerIsWorse(hours, THRESHOLDS.ageHours);
   const sentence = {
-    red: `Its main trading pool is only ${value} old, and brand-new tokens are the riskiest.`,
-    yellow: `Its main trading pool is only ${value} old, so it has little track record.`,
-    green: `Its main trading pool is ${value} old.`,
+    red: `Its oldest active trading pool opened ${ago}, and brand-new tokens are the riskiest.`,
+    yellow: `Its oldest active trading pool opened ${ago}, so it has little track record.`,
+    green: `Its oldest active trading pool opened ${ago}.`,
   }[status as 'red' | 'yellow' | 'green'];
-  return { status, sentence: value === 'just now' ? 'Its main trading pool was created just now, and brand-new tokens are the riskiest.' : sentence, value };
+  return { status, sentence, value };
 }
+
+const LISTED_HOLDERS = (value: string) => `The top 10 wallets hold ${value}. For a listed token these are often exchanges and treasuries.`;
 
 function holders(r: XrayReport): Draft {
   const pct = valid(r.security.top10Pct);
   if (pct === null) return unknown();
   const value = formatPct(pct);
-  const status = higherIsWorse(pct, THRESHOLDS.top10Pct);
-  const sentence = {
-    red: `The top 10 wallets hold ${value} of the supply; some may be exchanges or pools, not people.`,
-    yellow: `The top 10 wallets hold ${value} of the supply; some may be exchanges or pools, not people.`,
-    green: `The top 10 wallets hold ${value} of the supply; some may be exchanges or pools, not people.`,
-  }[status as 'red' | 'yellow' | 'green'];
-  return { status, sentence, value };
+  const raw = higherIsWorse(pct, THRESHOLDS.top10Pct);
+  // Top wallets of a listed token are usually exchanges and treasuries, so red is held at yellow.
+  if (raw === 'red' && isListed(r)) return { status: 'yellow', sentence: LISTED_HOLDERS(value), value };
+  return { status: raw, sentence: `The top 10 wallets hold ${value} of the supply; some may be exchanges or pools, not people.`, value };
 }
 
 function dev(r: XrayReport): Draft {
@@ -114,12 +115,11 @@ function dev(r: XrayReport): Draft {
   return { status, sentence, value };
 }
 
-/** Last hour, unless it is too quiet to read; then the last 24 hours. */
+/** Last hour, unless it is too quiet to read; then the last 24 hours. Summed over the token's own pools. */
 function pickWindow(r: XrayReport): { window: TxWindow | null; label: string } {
-  const pool = r.liquidity.topPool;
-  const h1 = pool?.h1 ?? null;
+  const { h1, h24 } = r.liquidity.tx;
   if (h1 !== null && h1.buys + h1.sells >= THRESHOLDS.minHourlyTrades) return { window: h1, label: 'the last hour' };
-  return { window: pool?.h24 ?? null, label: 'the last 24 hours' };
+  return { window: h24, label: 'the last 24 hours' };
 }
 
 function selling(r: XrayReport): Draft {
@@ -152,6 +152,12 @@ function locked(r: XrayReport): Draft {
   return { status: 'green', sentence: `${value} of the main pool's liquidity is locked, so that part can't be pulled out for now.`, value };
 }
 
+/** Lock status only matters while a pool is young or its age is unknown. */
+function lockRelevant(r: XrayReport, now: Date): boolean {
+  const seconds = ageSeconds(r.liquidity.oldestPoolCreatedAt, now);
+  return seconds === null || seconds < THRESHOLDS.lockRelevantDays * 86400;
+}
+
 function trust(r: XrayReport): Draft {
   const score = valid(r.security.gtScore);
   if (score === null) return unknown();
@@ -169,11 +175,22 @@ function community(r: XrayReport): Draft {
   const n = valid(r.community.susReports);
   if (n === null) return unknown();
   const value = plural(n, 'report');
-  if (n > 0) return { status: 'yellow', sentence: `${value} flagged this token as suspicious.`, value };
-  return { status: 'green', sentence: 'Nobody has reported this token as suspicious.', value };
+  if (n === 0) return { status: 'green', sentence: 'Nobody has reported this token as suspicious.', value };
+  const people = plural(n, 'person', 'people');
+  if (isListed(r)) {
+    return { status: 'green', sentence: `${people} reported its main pool. Reports are common on widely traded tokens.`, value };
+  }
+  return { status: 'yellow', sentence: `${people} reported its main pool as suspicious on GeckoTerminal.`, value };
 }
 
-type Spec = { id: CheckId; title: string; source: string; run: (r: XrayReport, now: Date) => Draft };
+type Spec = {
+  id: CheckId;
+  title: string;
+  source: string;
+  run: (r: XrayReport, now: Date) => Draft;
+  /** When false the check is left out of the verdict entirely. */
+  applies?: (r: XrayReport, now: Date) => boolean;
+};
 
 const SPECS: Spec[] = [
   { id: 'mint', title: 'Can the creator print more?', source: SRC_TOKEN, run: mint },
@@ -184,7 +201,7 @@ const SPECS: Spec[] = [
   { id: 'holders', title: 'Do a few wallets own most of it?', source: SRC_TOKEN, run: holders },
   { id: 'dev', title: 'Does the creator hold a lot?', source: SRC_TOKEN, run: dev },
   { id: 'selling', title: 'Are people dumping it?', source: SRC_POOLS, run: selling },
-  { id: 'locked', title: 'Is the liquidity locked?', source: SRC_POOLS, run: locked },
+  { id: 'locked', title: 'Is the liquidity locked?', source: SRC_POOLS, run: locked, applies: lockRelevant },
   { id: 'trust', title: 'GeckoTerminal trust score', source: SRC_TOKEN, run: trust },
   { id: 'community', title: 'Community reports', source: SRC_COMMUNITY, run: community },
 ];
@@ -216,7 +233,7 @@ function subline(reds: number, yellows: number, unknowns: number, total: number)
 }
 
 export function evaluate(report: XrayReport, now: Date): Verdict {
-  const checks: Check[] = SPECS.map(({ id, title, source, run }) => ({ id, title, source, ...run(report, now) }));
+  const checks: Check[] = SPECS.filter((spec) => spec.applies?.(report, now) ?? true).map(({ id, title, source, run }) => ({ id, title, source, ...run(report, now) }));
   const count = (s: Status): number => checks.filter((c) => c.status === s).length;
   const reds = count('red');
   const yellows = count('yellow');
