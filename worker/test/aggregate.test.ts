@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { evaluate } from '@xray/shared';
+import { evaluate, type XrayReport } from '@xray/shared';
 import { buildReport, buildSnapshots, num } from '../src/aggregate';
 import { fetchPrices, UpstreamError, type Env } from '../src/cg';
 
@@ -677,6 +677,24 @@ describe('buildSnapshots', () => {
     const snaps = await buildSnapshots({}, [BONK, USDC, 'boom'], NOW, getReport);
     expect(snaps.map((s) => s.address)).toEqual([BONK]);
     expect(getReport).toHaveBeenCalledTimes(3);
+  });
+
+  it('I1: leaves out a token whose info or pools call failed, so its red flags are never undercounted', async () => {
+    stubFetch();
+    const full = (await buildReport({}, BONK, NOW))!;
+    const withPartial = (partial: string[]) => ({ ...full, partial });
+    const reports: Record<string, XrayReport> = {
+      info: withPartial(['info']),
+      pools: withPartial(['pools']),
+      both: withPartial(['info', 'pools', 'price']),
+      pool: withPartial(['pool']),
+      token: withPartial(['token']),
+    };
+    const getReport = vi.fn(async (_e: Env, a: string) => reports[a]!);
+    const snaps = await buildSnapshots({}, Object.keys(reports), NOW, getReport);
+    // 'pool' only feeds the lock check, which is never red, and 'token' only the name: neither can hide a red flag.
+    expect(snaps.map((s) => s.address)).toEqual(['pool', 'token']);
+    expect(snaps[0]!.reds).toBe(evaluate(full, NOW).reds);
   });
 
   it('throws UpstreamError when the batch price call fails', async () => {
