@@ -10,27 +10,39 @@ const { withMainActivity } = require('expo/config-plugins')
 // with saved state, so the guard swaps its intent for a plain launch before React Native starts. A share that
 // starts the app fresh, or arrives while it runs (onNewIntent), is untouched.
 const MARKER = '// with-no-share-replay'
-const ANCHOR = 'super.onCreate(null)'
+// The one pattern both the check and the insert use: the line, with whatever indentation the template gives it.
+const ANCHOR = /^([ \t]*)super\.onCreate\(null\)/m
 const IMPORT = 'import android.content.Intent'
+const BUNDLE_IMPORT = 'import android.os.Bundle'
 
-/** MainActivity.kt with the restore guard added just before React Native starts, once. */
+/** MainActivity.kt with the restore guard added just before React Native starts, once. Throws rather than skip it. */
 function addRestoreGuard(contents) {
   if (contents.includes(MARKER)) {
     return contents
   }
-  if (!contents.includes(ANCHOR)) {
-    throw new Error(`with-no-share-replay: could not find \`${ANCHOR}\` in MainActivity.kt`)
+  const anchor = ANCHOR.exec(contents)
+  if (anchor === null) {
+    throw new Error('with-no-share-replay: could not find `super.onCreate(null)` in MainActivity.kt')
   }
+  const indent = anchor[1]
   const guard = [
-    `    ${MARKER}: a restored activity still carries the share that first opened it; that share was handled.`,
-    '    if (savedInstanceState != null && intent?.type != null) {',
-    '      intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)',
-    '    }',
+    `${indent}${MARKER}: a restored activity still carries the share that first opened it; that share was handled.`,
+    `${indent}if (savedInstanceState != null && intent?.type != null) {`,
+    `${indent}  intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)`,
+    `${indent}}`,
   ].join('\n')
-  const withGuard = contents.replace(`    ${ANCHOR}`, `${guard}\n    ${ANCHOR}`)
-  return withGuard.includes(IMPORT)
-    ? withGuard
-    : withGuard.replace('import android.os.Bundle', `${IMPORT}\nimport android.os.Bundle`)
+  const withGuard = contents.replace(ANCHOR, (line) => `${guard}\n${line}`)
+  if (withGuard === contents) {
+    throw new Error('with-no-share-replay: the guard was not added to MainActivity.kt')
+  }
+  if (withGuard.includes(IMPORT)) {
+    return withGuard
+  }
+  const withImport = withGuard.replace(BUNDLE_IMPORT, `${IMPORT}\n${BUNDLE_IMPORT}`)
+  if (withImport === withGuard) {
+    throw new Error(`with-no-share-replay: could not add \`${IMPORT}\` next to \`${BUNDLE_IMPORT}\` in MainActivity.kt`)
+  }
+  return withImport
 }
 
 function withNoShareReplay(config) {

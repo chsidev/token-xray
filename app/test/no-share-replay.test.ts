@@ -65,6 +65,29 @@ describe('no share replay after process death', () => {
     ).toThrow(/super\.onCreate\(null\)/)
   })
 
+  it('M8: still adds the guard when the template is re-indented, in the same indentation', () => {
+    for (const [name, unit] of [
+      ['tabs', '\t'],
+      ['4-space', '    '],
+    ] as const) {
+      const reindented = MAIN_ACTIVITY.replace(/^(?: {2})+/gm, (lead) => unit.repeat(lead.length / 2))
+      const out = withNoShareReplay.addRestoreGuard(reindented)
+      const indent = unit.repeat(2)
+      const guard = out.indexOf(`${indent}if (savedInstanceState != null && intent?.type != null) {`)
+      expect(guard, name).toBeGreaterThan(-1)
+      expect(guard, name).toBeLessThan(out.indexOf(`${indent}super.onCreate(null)`))
+      expect(out, name).toContain(`${indent}// with-no-share-replay`)
+      expect(out, name).toContain('import android.content.Intent')
+      expect(withNoShareReplay.addRestoreGuard(out), name).toBe(out)
+    }
+  })
+
+  it('M8: fails the build rather than ship without the Intent import it needs', () => {
+    expect(() => withNoShareReplay.addRestoreGuard(MAIN_ACTIVITY.replace('import android.os.Bundle\n', ''))).toThrow(
+      /import android\.content\.Intent/,
+    )
+  })
+
   it('writes it into MainActivity when prebuild runs the plugin', async () => {
     const config = withNoShareReplay({ name: 'Token X-ray', slug: 'token-xray' })
     const mod = config.mods?.android?.mainActivity
