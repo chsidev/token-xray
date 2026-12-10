@@ -11,7 +11,7 @@ export type {
   XrayReport,
 } from './types';
 export { THRESHOLDS, MAJOR_POOL_MIN_RESERVE_USD } from './thresholds';
-export { evaluate, headlineFor, isListed, CHECK_TITLES } from './verdict';
+export { countsEveryRedFlag, evaluate, headlineFor, isListed, CHECK_TITLES } from './verdict';
 export { formatUsd, formatPct, formatAge, ageSeconds, plural } from './format';
 export { diffSnapshots } from './watch';
 export type {

@@ -1,4 +1,4 @@
-import { MAJOR_POOL_MIN_RESERVE_USD, evaluate, isSolanaAddress } from '@xray/shared';
+import { MAJOR_POOL_MIN_RESERVE_USD, countsEveryRedFlag, evaluate, isSolanaAddress } from '@xray/shared';
 import type { Snapshot, TxWindow, XrayReport } from '@xray/shared';
 import { cgGet, cgPriceAttrs, newSession, toUpstream, UpstreamError, type CgSession, type Env, type PriceAttrs } from './cg';
 import { computedReserve, num } from './num';
@@ -318,12 +318,6 @@ export async function buildReport(
 // ---- snapshots ----
 
 /**
- * Sections whose failure leaves checks that can be red unknown: `info` (mint, freeze, honeypot, holders, creator,
- * trust) and `pools` (age, selling, community). A snapshot built without them would undercount red flags.
- */
-const RED_FLAG_SECTIONS = ['info', 'pools'];
-
-/**
  * One snapshot per token that could be fully counted, in request order. A token whose report is missing, failed,
  * or lacks a red-flag section is left out, so the app keeps its previous baseline (R17) and never counts it as clean.
  */
@@ -353,7 +347,7 @@ export async function buildSnapshots(
           h24_price_change_percentage: { [address]: prices.h24_price_change_percentage?.[address] },
           total_reserve_in_usd: { [address]: prices.total_reserve_in_usd?.[address] },
         });
-        if (!report || report.partial.some((section) => RED_FLAG_SECTIONS.includes(section))) continue;
+        if (!report || !countsEveryRedFlag(report)) continue;
         results[i] = {
           address,
           symbol: report.token.symbol,

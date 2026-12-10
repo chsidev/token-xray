@@ -250,6 +250,20 @@ function subline(reds: number, yellows: number, unknowns: number, total: number)
   return parts.length > 0 ? parts.join(' · ') : `All ${total} checks found nothing worrying`;
 }
 
+/**
+ * Report sections whose failure leaves checks that can be red unknown: `info` (mint, freeze, honeypot, holders,
+ * creator, trust) and `pools` (age, selling, community).
+ */
+const RED_FLAG_SECTIONS: readonly string[] = ['info', 'pools'];
+
+/**
+ * Whether a report's red-flag count is complete: neither its token info nor its pools call failed. A snapshot or a
+ * Watch baseline built from any other report would undercount red flags (I1, R102).
+ */
+export function countsEveryRedFlag(report: Pick<XrayReport, 'partial'>): boolean {
+  return !report.partial.some((section) => RED_FLAG_SECTIONS.includes(section));
+}
+
 export function evaluate(report: XrayReport, now: Date): Verdict {
   const checks: Check[] = SPECS.filter((spec) => spec.applies?.(report, now) ?? true).map(({ id, title, source, run }) => ({ id, title, source, ...run(report, now) }));
   const count = (s: Status): number => checks.filter((c) => c.status === s).length;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CHECK_TITLES, evaluate, headlineFor, isListed, type Check, type CheckId, type TxWindow, type XrayReport } from '../src';
+import { CHECK_TITLES, countsEveryRedFlag, evaluate, headlineFor, isListed, type Check, type CheckId, type TxWindow, type XrayReport } from '../src';
 
 const NOW = new Date('2026-12-09T12:00:00Z');
 const H = 3600_000;
@@ -814,5 +814,19 @@ describe('calibration on realistic tokens', () => {
     expect(v.checks.map((c) => c.id)).toContain('locked');
     expect(v.reds).toBeGreaterThanOrEqual(2);
     expect(v.tone).toBe('red');
+  });
+});
+
+describe('countsEveryRedFlag (I1, R102: which partial reports can still count every red flag)', () => {
+  it('is false when the token info or the pools call failed, since checks that can be red are unknown then', () => {
+    for (const partial of [['info'], ['pools'], ['info', 'pools'], ['pools', 'price'], ['token', 'info']]) {
+      expect(countsEveryRedFlag({ partial }), partial.join('+')).toBe(false);
+    }
+  });
+
+  it('is true for a full report, or one missing only the pool detail (lock check, never red) or the name', () => {
+    for (const partial of [[], ['pool'], ['token'], ['pool', 'token']]) {
+      expect(countsEveryRedFlag({ partial }), partial.join('+') || 'full').toBe(true);
+    }
   });
 });

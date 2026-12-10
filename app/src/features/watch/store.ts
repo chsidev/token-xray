@@ -1,4 +1,4 @@
-import { isSolanaAddress, type Snapshot, type Verdict, type XrayReport } from '@xray/shared'
+import { countsEveryRedFlag, isSolanaAddress, type Snapshot, type Verdict, type XrayReport } from '@xray/shared'
 import { useCallback, useSyncExternalStore } from 'react'
 
 import { ellipsify } from '@/features/wallet/util/ellipsify'
@@ -217,22 +217,18 @@ export function useIsWatched(address: string): boolean {
   return useSyncExternalStore(watch.subscribe, isWatched)
 }
 
-/** Report sections whose failure leaves red-flag checks unknown; the Worker leaves such a token out of snapshots. */
-const RED_FLAG_SECTIONS: readonly string[] = ['info', 'pools']
-
 /**
  * The entry for the report on screen (R67). Its baseline is built from that report, with no extra request: the
  * Worker's snapshots use the same evaluate() and reserve total, so the first check does not alert on its own.
- * A report missing its token info or pools would undercount red flags, so it seeds no baseline: the first full
- * check sets one, without an alert (R102).
+ * A report missing its token info or pools would undercount red flags (the Worker leaves such a token out of
+ * snapshots by the same rule), so it seeds no baseline: the first full check sets one, without an alert (R102).
  */
 export function watchEntryFor(report: XrayReport, verdict: Pick<Verdict, 'reds'>, now: Date): WatchEntry {
   const at = now.toISOString()
-  const complete = !report.partial.some((section) => RED_FLAG_SECTIONS.includes(section))
   return {
     addedAt: at,
     address: report.address,
-    last: complete
+    last: countsEveryRedFlag(report)
       ? {
           address: report.address,
           at,
