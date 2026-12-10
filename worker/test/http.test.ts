@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Snapshot, XrayReport } from '@xray/shared';
 import { UpstreamError, type Env } from '../src/cg';
 import { handle, type CacheLike, type Deps } from '../src/http';
+import { assetLinks, InvalidCertConfig } from '../src/identity';
 
 /** The identity icon exactly as wrangler bundles it (a Data module is the file's bytes as an ArrayBuffer). */
 const ICON_FILE = readFileSync(join(import.meta.dirname, '..', 'src', 'icon.png'));
@@ -388,6 +389,8 @@ describe('weighted rate limiting', () => {
 const CERT_A = Array(32).fill('AB').join(':');
 const CERT_B = Array.from({ length: 32 }, (_, i) => i.toString(16).toUpperCase().padStart(2, '0')).join(':');
 const ASSET_LINKS = '/.well-known/assetlinks.json';
+/** The React Native template debug.keystore's SHA-256, as `gradlew signingReport` prints it; the key is public. */
+const RN_DEBUG_CERT = 'FA:C6:17:45:DC:09:03:78:6F:B9:ED:E6:2A:96:2B:39:9F:73:48:F0:BB:6F:89:9B:83:32:66:75:91:03:3B:9C';
 const APP_JSON = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'app', 'app.json'), 'utf8')) as {
   expo: { android: { package: string } };
 };
@@ -448,6 +451,27 @@ describe('GET /.well-known/assetlinks.json', () => {
     const text = await res.text();
     expect(JSON.parse(text)).toEqual({ error: 'internal' });
     expect(text).not.toContain('AB');
+  });
+
+  // The React Native template's debug.keystore ships in every Expo/RN project, so anyone can sign with it. A release
+  // built with it (for example after a signing mix-up) must never get this site's Digital Asset Links.
+  it.each([
+    ['alone', RN_DEBUG_CERT],
+    ['next to a real cert', `${CERT_A},${RN_DEBUG_CERT}`],
+    ['in lower case', RN_DEBUG_CERT.toLowerCase()],
+  ])('refuses to vouch for the public React Native debug key (%s): 500 without details', async (_how, value) => {
+    const { call } = setup({}, { ANDROID_CERT_SHA256: value });
+    const res = await call(ASSET_LINKS);
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: 'internal' });
+    expect(text).not.toContain('FA:C6');
+  });
+
+  it('treats the public debug key as a configuration error, like a malformed cert', () => {
+    expect(() => assetLinks(RN_DEBUG_CERT)).toThrow(InvalidCertConfig);
+    expect(() => assetLinks(`${CERT_B},${RN_DEBUG_CERT.toLowerCase()}`)).toThrow(InvalidCertConfig);
+    expect(assetLinks(CERT_B)?.[0].target.sha256_cert_fingerprints).toEqual([CERT_B]);
   });
 
   it('answers only an exact GET', async () => {
