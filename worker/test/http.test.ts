@@ -500,6 +500,15 @@ describe('GET /icon.png', () => {
     expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array(ICON_FILE));
   });
 
+  it('serves the same bytes on every request and leaves the bundled copy intact', async () => {
+    const { call, deps } = setup();
+    for (let i = 0; i < 3; i++) {
+      expect(new Uint8Array(await (await call('/icon.png')).arrayBuffer())).toEqual(new Uint8Array(ICON_FILE));
+    }
+    // A detached (transferred) buffer reads as 0 bytes.
+    expect(deps.icon.byteLength).toBe(ICON_FILE.byteLength);
+  });
+
   it('is a small square icon: at most 512 px and 64 KB', () => {
     const { width, height } = pngSize(ICON_FILE);
     expect(width).toBe(height);

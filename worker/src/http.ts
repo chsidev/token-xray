@@ -226,7 +226,8 @@ async function dispatch(req: Request, env: Env, deps: Deps, route: Route, charge
       return json(statement, 200, { 'content-type': 'application/json', 'cache-control': ASSET_LINKS_CACHE });
     }
     case 'icon':
-      return new Response(deps.icon, {
+      // A copy per response: the bundled bytes live for the whole isolate and must never be handed over.
+      return new Response(deps.icon.slice(0), {
         headers: { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': ICON_CACHE },
       });
     case 'none':
