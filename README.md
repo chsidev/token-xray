@@ -244,12 +244,15 @@ The app never asks for the microphone.
 **Scans:**
 
 - Semgrep 1.189.0 found 0 findings in the 152 source files of `worker/src`, `app/src`, `app/plugins` and
-  `shared/src`, as of commit `fe71080`. It ran the `p/javascript`, `p/typescript`, `p/react`, `p/nodejs`,
-  `p/secrets` and `p/owasp-top-ten` rulesets.
-- `npm audit --omit=dev` at the security gate (commit `a1415c0`; no dependency has changed since):
+  `shared/src`, as of commit `403bc25`, the code of release v1.0.0. It ran the `p/javascript`, `p/typescript`,
+  `p/react`, `p/nodejs`, `p/secrets` and `p/owasp-top-ten` rulesets.
+- `npm audit --omit=dev`, run on 2026-12-10 (UTC) against the v1.0.0 lockfiles:
   - at the root (shared and worker): 0 vulnerabilities;
-  - in `app/`: 4 moderate, all one `minimatch` advisory under `@expo/fingerprint`, a build-time tool that is not in
-    the app. There are no high or critical findings.
+  - in `app/`: 7 moderate and no high or critical. They all come from two packages, each counted again in the
+    packages that depend on it:
+    - `minimatch`, under `@expo/fingerprint`, a build-time tool that is not in the app;
+    - `css-what`, under the optional CSS parser of `react-native-svg` (`react-native-svg/css`). The app never
+      imports that parser: it draws only built-in shapes, so that code is not in the app.
 
 **Privacy:**
 
