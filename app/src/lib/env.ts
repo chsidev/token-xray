@@ -8,10 +8,12 @@ const DEFAULT_SOLANA_RPC_URL = 'https://api.mainnet-beta.solana.com'
  */
 export const SOLANA_RPC_URL = process.env.EXPO_PUBLIC_SOLANA_RPC_URL?.trim() || DEFAULT_SOLANA_RPC_URL
 
-const DEFAULT_API_URL = 'https://token-xray.xray-worker.workers.dev'
+/** The live Token X-ray Worker. Its https origin is also the app's identity for wallets (app-identity.ts). */
+export const WORKER_HOST = 'token-xray.xray-worker.workers.dev'
+export const WORKER_ORIGIN = `https://${WORKER_HOST}`
 
 /**
  * The Token X-ray Worker, which holds the CoinGecko key so the app never does. An empty value falls back to the
  * live Worker. A trailing slash is dropped so paths join cleanly.
  */
-export const API_URL = (process.env.EXPO_PUBLIC_API_URL?.trim() || DEFAULT_API_URL).replace(/\/+$/, '')
+export const API_URL = (process.env.EXPO_PUBLIC_API_URL?.trim() || WORKER_ORIGIN).replace(/\/+$/, '')

@@ -1,9 +1,9 @@
 import type { SignInPayload, SolanaClusterId } from '@wallet-ui/react-native-kit'
 import * as Linking from 'expo-linking'
 
+import { APP_DOMAIN } from '@/features/wallet/util/app-identity'
 import type { WalletSignInSession } from '@/features/wallet/util/create-sign-in-session'
 
-export const APP_DOMAIN = 'token-xray'
 export const APP_URI = Linking.createURL('/')
 // Long enough to read the request in the wallet app before approving it.
 export const EXPIRES_AT_SECONDS = 5 * 60
