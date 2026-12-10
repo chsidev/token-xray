@@ -73,12 +73,20 @@ function sumWindows(pools: BaseWindow[]): TxWindow | null {
 }
 
 /**
- * The main pool: the biggest pool of this token (as base) that is no larger than CoinGecko's own total.
- * Pools above that total are inflated or faked. With no total known, any base pool, then any pool.
+ * How far over CoinGecko's own total a pool may read and still be the main pool (R65). The pools endpoint and the
+ * price total are not computed at the same moment, so a token's only pool often reads a little over the total;
+ * inflated or faked pools are off by about 8x or more.
  */
-function pickTop(pools: { pool: Json; reserve: number | null; isBase: boolean }[], cap: number | null) {
+const TOP_POOL_DRIFT = 1.5;
+
+/**
+ * The main pool: the biggest pool of this token (as base) that is no larger than CoinGecko's own total, give or
+ * take TOP_POOL_DRIFT. Pools far above that total are inflated or faked. With no total known, any base pool, then
+ * any pool.
+ */
+function pickTop(pools: { pool: Json; reserve: number | null; isBase: boolean }[], total: number | null) {
   const best = (xs: typeof pools) => xs.reduce<(typeof pools)[number] | null>((b, p) => (!b || (p.reserve ?? -Infinity) > (b.reserve ?? -Infinity) ? p : b), null);
-  const fits = (p: (typeof pools)[number]) => (cap === null ? true : p.reserve !== null && p.reserve <= cap);
+  const fits = (p: (typeof pools)[number]) => (total === null ? true : p.reserve !== null && p.reserve <= total * TOP_POOL_DRIFT);
   return best(pools.filter((p) => p.isBase && fits(p))) ?? best(pools.filter(fits));
 }
 

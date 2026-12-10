@@ -444,6 +444,32 @@ describe('R50-R53: pools that matter', () => {
     stubFetch({ pools: () => json({ data: [pool('scam', BONK, '5000000000')] }), pool: () => json({ data: { attributes: {} } }) });
     expect((await buildReport({}, BONK, NOW))!.liquidity.topPool).toBeNull();
   });
+  it('R65: a single-pool token whose pool drifts above the price total keeps its top pool and its lock check', async () => {
+    const young = '2026-12-09T06:00:00Z';
+    stubFetch({
+      price: () => json({ data: { attributes: { token_prices: { [BONK]: '1' }, total_reserve_in_usd: { [BONK]: '10000' } } } }),
+      // The pools endpoint is a little fresher than the price total: the only pool reads 4% over it.
+      pools: () => json({ data: [pool(POOL, BONK, '10400', { pool_created_at: young })] }),
+      pool: () => json({ data: { attributes: { locked_liquidity_percentage: '100' } } }),
+    });
+    const r = (await buildReport({}, BONK, NOW))!;
+    expect(r.partial).toEqual([]);
+    expect(r.liquidity.topPool).toMatchObject({ address: POOL, lockedLiquidityPct: 100 });
+    expect(evaluate(r, NOW).checks.find((c) => c.id === 'locked')).toMatchObject({ status: 'green', value: '100.0%' });
+  });
+  it('R65: up to 1.5x the price total fits; an inflated pool past it still does not', async () => {
+    const run = (reserve: string) => {
+      stubFetch({
+        price: () => json({ data: { attributes: { total_reserve_in_usd: { [BONK]: '10000' } } } }),
+        pools: () => json({ data: [pool('only', BONK, reserve)] }),
+        pool: () => json({ data: { attributes: {} } }),
+      });
+      return buildReport({}, BONK, NOW);
+    };
+    expect((await run('15000'))!.liquidity.topPool!.address).toBe('only');
+    expect((await run('15001'))!.liquidity.topPool).toBeNull();
+    expect((await run('80000'))!.liquidity.topPool).toBeNull();
+  });
   it('R57: with no price total, base pools are preferred over a bigger quote pool', async () => {
     stubFetch({
       price: () => json({ data: { attributes: { token_prices: { [BONK]: '1' } } } }),
