@@ -36,7 +36,7 @@ limit of the SDK's ninja, so the build works from an ordinary checkout path.
 | Variable                     | Used for                                         | Default                               |
 | ---------------------------- | ------------------------------------------------ | ------------------------------------- |
 | `EXPO_PUBLIC_SOLANA_RPC_URL` | Mainnet RPC for wallet reads                     | `https://api.mainnet-beta.solana.com` |
-| `EXPO_PUBLIC_API_URL`        | The Token X-ray Worker (holds the CoinGecko key) | none                                  |
+| `EXPO_PUBLIC_API_URL`        | The Token X-ray Worker (holds the CoinGecko key) | the live Worker                       |
 
 ## Checks
 
