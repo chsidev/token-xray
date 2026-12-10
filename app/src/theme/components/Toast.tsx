@@ -10,7 +10,7 @@ import { Icon } from '@/theme/components/Icon'
 import { Text } from '@/theme/components/Text'
 import { $toast, dismissToast } from '@/theme/toast'
 import { toastPlacement } from '@/theme/toast-placement'
-import { TOAST_MS, toastDuration, toastOnScreen } from '@/theme/toast-timing'
+import { TOAST_MS, toastClock, toastDuration, toastOnScreen } from '@/theme/toast-timing'
 import { colors, motion, OVERLAY_SHADOW } from '@/theme/tokens'
 
 /** If a toast's appearing animation never reports back, its time starts anyway this long after it appears. */
@@ -34,8 +34,9 @@ export type ToastHostProps = {
  *
  * A toast appears only once the person can see the app: after the launch splash and while no other window (a
  * permission prompt) is in front. Its time starts when it has finished appearing on the UI thread, the same thread
- * that fades the splash out, so a slow phone still shows it for its whole time. If the app leaves the screen, the
- * toast waits and shows again.
+ * that fades the splash out, so a slow phone still shows it for its whole time. A toast raised while the app is off
+ * screen waits and shows when it is back. One whose time had started when the app left has been seen, so it goes
+ * (see toastClock).
  */
 export function ToastHost({ covered = false }: ToastHostProps) {
   const toast = useStore($toast)
@@ -43,19 +44,27 @@ export function ToastHost({ covered = false }: ToastHostProps) {
   const placement = toastPlacement(useSegments(), insets)
   const atTop = placement.edge === 'top'
   const onScreen = toastOnScreen({ appState: useSyncExternalStore(subscribeAppState, appState), splashDown: !covered })
-  const shown = onScreen ? toast : null
-  const shownId = shown?.id ?? null
-  // The toast whose time is running.
+  // The toast whose time has started.
   const [timedId, setTimedId] = useState<number | null>(null)
-  const timing = shownId !== null && timedId === shownId
+  const toastId = toast?.id ?? null
+  const clock = toastClock({ onScreen, timedId, toastId })
+  const shown = clock === 'appearing' || clock === 'running' ? toast : null
+  const shownId = shown?.id ?? null
+  const timing = clock === 'running'
 
   useEffect(() => {
-    if (shownId === null || timing) {
+    if (clock === 'dismiss' && toastId !== null) {
+      dismissToast(toastId)
+    }
+  }, [clock, toastId])
+
+  useEffect(() => {
+    if (clock !== 'appearing' || shownId === null) {
       return
     }
     const fallback = setTimeout(() => setTimedId(shownId), APPEAR_FALLBACK_MS)
     return () => clearTimeout(fallback)
-  }, [shownId, timing])
+  }, [clock, shownId])
 
   useEffect(() => {
     if (!timing || shownId === null) {
