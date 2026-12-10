@@ -244,7 +244,7 @@ The app never asks for the microphone.
 **Scans:**
 
 - Semgrep 1.189.0 found 0 findings in the 152 source files of `worker/src`, `app/src`, `app/plugins` and
-  `shared/src`, as of commit `f092670`. It ran the `p/javascript`, `p/typescript`, `p/react`, `p/nodejs`,
+  `shared/src`, as of commit `423f38b`. It ran the `p/javascript`, `p/typescript`, `p/react`, `p/nodejs`,
   `p/secrets` and `p/owasp-top-ten` rulesets.
 - `npm audit --omit=dev` at the security gate (commit `1bb503f`; no dependency has changed since):
   - at the root (shared and worker): 0 vulnerabilities;
