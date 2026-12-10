@@ -2,6 +2,9 @@
   "name": "token-xray",
   "private": true,
   "workspaces": ["shared", "worker"],
+  "engines": {
+    "node": "^22.18.0 || ^24.3.0 || >=26.0.0"
+  },
   "scripts": {
     "test": "npm test --workspaces --if-present && npm --prefix app test",
     "typecheck": "npm run typecheck --workspaces --if-present && npm --prefix app run typecheck",

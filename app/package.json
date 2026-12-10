@@ -4,6 +4,9 @@
   "private": true,
   "description": "Token X-ray: an Android app that X-rays Solana tokens for red flags. Scaffolded from solana-mobile expo-kit-wallet.",
   "main": "./index.js",
+  "engines": {
+    "node": "^22.18.0 || ^24.3.0 || >=26.0.0"
+  },
   "scripts": {
     "android": "expo run:android",
     "android:build": "expo prebuild -p android",
