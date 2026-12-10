@@ -162,9 +162,15 @@ The release build is signed with the upload key when four Gradle properties are 
 - `TOKENXRAY_UPLOAD_KEY_ALIAS`
 - `TOKENXRAY_UPLOAD_KEY_PASSWORD`
 
-Without all four, it is signed with the debug key, so anyone can build it. `./gradlew app:signingReport` shows which
-key a build uses and its SHA-256. That SHA-256 goes into the Worker's `ANDROID_CERT_SHA256` variable in
-`worker/wrangler.toml`, for the Digital Asset Links file.
+With none of them set, it is signed with the debug key, so anyone can build it. With only some set, the build stops
+and names the missing ones.
+
+To fill the Worker's `ANDROID_CERT_SHA256` variable in `worker/wrangler.toml`, used for the Digital Asset Links file:
+
+1. Run `./gradlew app:signingReport` (in `app/android`).
+2. Check that the `release` variant shows `Config: release`. `Config: debug` means the build would use the public
+   debug key, whose fingerprint the Worker refuses.
+3. Copy that variant's SHA-256 into `ANDROID_CERT_SHA256`.
 
 ## Screenshots
 
