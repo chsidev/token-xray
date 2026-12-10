@@ -58,7 +58,8 @@ function freeze(r: XrayReport): Draft {
 function honeypot(r: XrayReport): Draft {
   const v = r.security.isHoneypot;
   if (v === true) return { status: 'red', sentence: 'Tests show people may be unable to sell this token at all.', value: 'Blocked' };
-  if (v === false) return { status: 'green', sentence: 'Tests found nothing stopping people from selling this token.', value: 'Can sell' };
+  // A clean test is not a promise: the value says what was found, not that selling will work.
+  if (v === false) return { status: 'green', sentence: 'Tests found nothing stopping people from selling this token.', value: 'No block found' };
   return unknown();
 }
 

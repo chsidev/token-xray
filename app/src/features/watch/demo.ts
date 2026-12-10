@@ -1,5 +1,6 @@
 import { plural } from '@xray/shared'
 
+import type { AlertPermission } from '@/features/watch/alert-permission'
 import type { WatchCheckOutcome } from '@/features/watch/check'
 import { watch, type WatchStore } from '@/features/watch/store'
 
@@ -39,8 +40,11 @@ export function simulatedMessage(changed: number, watched: number): string {
   return `Done for ${plural(changed, 'token')}. Tap Check now to get the alert.`
 }
 
-/** The toast after "Check now". */
-export function checkNowMessage(outcome: WatchCheckOutcome): string {
+/**
+ * The toast after "Check now". `permission` is whether alerts can show (null when it couldn't be read): with
+ * notifications off, the alerts were never seen, so the toast says that instead of counting them as sent.
+ */
+export function checkNowMessage(outcome: WatchCheckOutcome, permission: AlertPermission | null): string {
   switch (outcome.kind) {
     case 'empty':
       return "You're not watching any tokens yet."
@@ -60,8 +64,14 @@ export function checkNowMessage(outcome: WatchCheckOutcome): string {
         outcome.checked === outcome.watched
           ? plural(outcome.checked, 'token')
           : `${outcome.checked} of ${plural(outcome.watched, 'token')}`
+      const sent = outcome.events.length
+      const unseen = permission !== null && permission !== 'granted'
       const alerts =
-        outcome.events.length === 0 ? 'Nothing changed enough to alert.' : `${plural(outcome.events.length, 'alert')}.`
+        sent === 0
+          ? 'Nothing changed enough to alert.'
+          : unseen
+            ? `Notifications are off, so ${plural(sent, 'alert')} ${sent === 1 ? "wasn't" : "weren't"} shown.`
+            : `${plural(sent, 'alert')}.`
       return `Checked ${tokens}. ${alerts}`
     }
   }

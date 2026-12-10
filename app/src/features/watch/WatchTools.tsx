@@ -3,6 +3,7 @@ import { View } from 'react-native'
 
 import { checkWatchlist } from '@/features/watch/check'
 import { checkNowMessage, simulatedMessage, simulateLiquidityDrop } from '@/features/watch/demo'
+import { getAlertPermission } from '@/features/watch/notify'
 import { watch } from '@/features/watch/store'
 import { Button } from '@/theme/components/Button'
 import { Sheet } from '@/theme/components/Sheet'
@@ -15,7 +16,9 @@ export const SIMULATE_DROP = 'Simulate a liquidity drop'
 /** Runs one check now (the background task's own code) and says how it went in a toast. */
 export async function checkNowWithToast(): Promise<void> {
   try {
-    showToast(checkNowMessage(await checkWatchlist()))
+    const outcome = await checkWatchlist()
+    const permission = await getAlertPermission().catch(() => null)
+    showToast(checkNowMessage(outcome, permission))
   } catch {
     showToast("Couldn't check right now. Try again in a minute.")
   }

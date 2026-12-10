@@ -26,10 +26,11 @@ export function errorCopy(kind: ApiErrorKind, address: string): ErrorCopy {
         title: 'Too many checks right now.',
       }
     case 'upstream':
+      // Also a Worker error or an unreadable answer, so it blames no one.
       return {
-        body: 'GeckoTerminal, where this data comes from, had a problem. It usually clears up within a minute.',
+        body: 'Something went wrong while fetching it. It usually clears up within a minute.',
         icon: 'server',
-        title: "The data source didn't answer. Try again.",
+        title: "We couldn't get this token's data. Try again.",
       }
     case 'offline':
       return {

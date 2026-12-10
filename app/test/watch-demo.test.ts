@@ -1,6 +1,7 @@
 import { diffSnapshots, type AlertEvent, type Snapshot } from '@xray/shared'
 import { describe, expect, it, vi } from 'vitest'
 
+import type { WatchCheckOutcome } from '@/features/watch/check'
 import { checkNowMessage, simulatedMessage, simulateLiquidityDrop } from '@/features/watch/demo'
 import { createWatchStore, type WatchEntry, type WatchStorage } from '@/features/watch/store'
 
@@ -83,38 +84,61 @@ describe('simulatedMessage', () => {
 
 describe('checkNowMessage', () => {
   const alert = (address: string): AlertEvent => ({ address, body: 'b', kind: 'liquidity_drop', title: 't' })
+  /** With notifications allowed, so every alert counted was shown. */
+  const granted = (outcome: WatchCheckOutcome) => checkNowMessage(outcome, 'granted')
+
+  it('M5: says notifications are off instead of counting alerts nobody saw', () => {
+    const one: WatchCheckOutcome = { checked: 3, events: [alert(USDC)], kind: 'checked', watched: 3 }
+    const two: WatchCheckOutcome = { checked: 2, events: [alert(USDC), alert(BONK)], kind: 'checked', watched: 3 }
+    for (const permission of ['denied', 'undetermined'] as const) {
+      expect(checkNowMessage(one, permission)).toBe("Checked 3 tokens. Notifications are off, so 1 alert wasn't shown.")
+      expect(checkNowMessage(two, permission)).toBe(
+        "Checked 2 of 3 tokens. Notifications are off, so 2 alerts weren't shown.",
+      )
+    }
+  })
+
+  it('M5: with no alert to show, notifications being off changes nothing', () => {
+    expect(checkNowMessage({ checked: 1, events: [], kind: 'checked', watched: 1 }, 'denied')).toBe(
+      'Checked 1 token. Nothing changed enough to alert.',
+    )
+  })
+
+  it("counts alerts as sent when the permission couldn't be read", () => {
+    expect(checkNowMessage({ checked: 1, events: [alert(USDC)], kind: 'checked', watched: 1 }, null)).toBe(
+      'Checked 1 token. 1 alert.',
+    )
+  })
 
   it('counts the tokens checked and the alerts sent', () => {
-    expect(checkNowMessage({ checked: 3, events: [alert(USDC)], kind: 'checked', watched: 3 })).toBe(
+    expect(granted({ checked: 3, events: [alert(USDC)], kind: 'checked', watched: 3 })).toBe(
       'Checked 3 tokens. 1 alert.',
     )
-    expect(checkNowMessage({ checked: 2, events: [alert(USDC), alert(BONK)], kind: 'checked', watched: 2 })).toBe(
+    expect(granted({ checked: 2, events: [alert(USDC), alert(BONK)], kind: 'checked', watched: 2 })).toBe(
       'Checked 2 tokens. 2 alerts.',
     )
-    expect(checkNowMessage({ checked: 1, events: [], kind: 'checked', watched: 1 })).toBe(
+    expect(granted({ checked: 1, events: [], kind: 'checked', watched: 1 })).toBe(
       'Checked 1 token. Nothing changed enough to alert.',
     )
   })
 
   it('says when some tokens could not be checked', () => {
-    expect(checkNowMessage({ checked: 2, events: [], kind: 'checked', watched: 3 })).toBe(
+    expect(granted({ checked: 2, events: [], kind: 'checked', watched: 3 })).toBe(
       'Checked 2 of 3 tokens. Nothing changed enough to alert.',
     )
-    expect(checkNowMessage({ checked: 0, events: [], kind: 'checked', watched: 3 })).toBe(
+    expect(granted({ checked: 0, events: [], kind: 'checked', watched: 3 })).toBe(
       "Couldn't get fresh data for your tokens. Try again in a minute.",
     )
   })
 
   it('says why a check could not run', () => {
-    expect(checkNowMessage({ kind: 'failed', reason: 'offline', watched: 2 })).toBe(
-      "Couldn't check. You seem to be offline.",
-    )
-    expect(checkNowMessage({ kind: 'failed', reason: 'rate_limited', watched: 2 })).toBe(
+    expect(granted({ kind: 'failed', reason: 'offline', watched: 2 })).toBe("Couldn't check. You seem to be offline.")
+    expect(granted({ kind: 'failed', reason: 'rate_limited', watched: 2 })).toBe(
       "Couldn't check. Too many checks just now, so try again in a minute.",
     )
-    expect(checkNowMessage({ kind: 'failed', reason: 'upstream', watched: 2 })).toBe(
+    expect(granted({ kind: 'failed', reason: 'upstream', watched: 2 })).toBe(
       "Couldn't check right now. Try again in a minute.",
     )
-    expect(checkNowMessage({ kind: 'empty' })).toBe("You're not watching any tokens yet.")
+    expect(granted({ kind: 'empty' })).toBe("You're not watching any tokens yet.")
   })
 })

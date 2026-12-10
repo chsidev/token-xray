@@ -476,6 +476,13 @@ describe('honeypot', () => {
   ] as const)('%s -> %s', (v, status) => {
     expect(get(with_((r) => (r.security.isHoneypot = v)), 'honeypot').status).toBe(status);
   });
+
+  it('M6: a clean test reads "No block found", never a promise that you can sell', () => {
+    const clean = get(with_((r) => (r.security.isHoneypot = false)), 'honeypot');
+    expect(clean.value).toBe('No block found');
+    expect(clean.sentence).toBe('Tests found nothing stopping people from selling this token.');
+    expect(get(with_((r) => (r.security.isHoneypot = true)), 'honeypot').value).toBe('Blocked');
+  });
 });
 
 describe('liquidity', () => {
