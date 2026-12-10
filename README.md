@@ -42,8 +42,8 @@ without signing in. That address isn't saved.
 ## Try it (APK)
 
 1. Download the APK from the [latest release](../../releases/latest).
-2. Install it on an Android phone or emulator running Android 8 or later. You may need to allow installs from your
-   browser or file manager.
+2. Install it on an Android phone or emulator running Android 7.0 or later (API 24, the APK's minimum). It was
+   tested on an Android 16 emulator. You may need to allow installs from your browser or file manager.
 
 To try sign-in without a real wallet, install Solana Mobile's Fake Wallet (`fakewallet-v1-release.apk` from the
 [Mobile Wallet Adapter releases](https://github.com/solana-mobile/mobile-wallet-adapter/releases)). An empty wallet
@@ -91,8 +91,9 @@ CoinGecko API's on-chain (GeckoTerminal) endpoints. Paths are relative to `https
 - **Fake Wallet** works end to end, including a fresh install with an empty wallet.
 - **App identity.** The app identifies itself to wallets by an https origin, the Worker's
   (`https://token-xray.xray-worker.workers.dev`), with an icon the Worker serves at `/icon.png`. The Sign In With
-  Solana domain is the same host. The Worker also serves `/.well-known/assetlinks.json` (Digital Asset Links) for
-  the release signing certificate, so a wallet can check that a request really comes from this app.
+  Solana request names the same origin: its `uri` is that origin and its `domain` that host. The Worker also serves
+  `/.well-known/assetlinks.json` (Digital Asset Links) for the release signing certificate, so a wallet can check
+  that a request really comes from this app.
 - **Holdings over RPC.** The app reads the wallet's SPL Token and Token-2022 balances straight from Solana mainnet
   RPC (`getTokenAccountsByOwner`). The wallet's address goes only to that RPC endpoint; the Worker sees only token
   addresses.
@@ -194,7 +195,7 @@ the Watchlist title, then "Simulate a liquidity drop" and "Check now").
 | `RECEIVE_BOOT_COMPLETED`                                     | Schedules the watch check and alerts again after a restart.                     |
 | `WAKE_LOCK`                                                  | Keeps the phone awake while the background check runs (WorkManager).            |
 | `FOREGROUND_SERVICE`                                         | Required by WorkManager, which runs the background check.                       |
-| `VIBRATE`                                                    | Lets an alert vibrate on Android versions without notification channels.       |
+| `VIBRATE`                                                    | Lets an alert vibrate on Android 7, which has no notification channels.         |
 | `com.chsidev.tokenxray.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Added by AndroidX. It keeps the app's own broadcast receivers private.      |
 
 Twenty permissions that the template and the libraries would otherwise add are removed:
