@@ -30,7 +30,8 @@
         "me.everything.badger.permission.BADGE_COUNT_WRITE"
       ],
       "package": "com.chsidev.tokenxray",
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "versionCode": 1
     },
     "backgroundColor": "#0B1016",
     "experiments": {
@@ -93,6 +94,7 @@
     ],
     "scheme": "tokenxray",
     "slug": "token-xray",
-    "userInterfaceStyle": "dark"
+    "userInterfaceStyle": "dark",
+    "version": "1.0.0"
   }
 }

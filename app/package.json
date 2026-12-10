@@ -1,6 +1,6 @@
 {
   "name": "@xray/app",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "description": "Token X-ray: an Android app that X-rays Solana tokens for red flags. Scaffolded from solana-mobile expo-kit-wallet.",
   "main": "./index.js",
