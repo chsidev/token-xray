@@ -60,7 +60,7 @@ CoinGecko API's on-chain (GeckoTerminal) endpoints. Paths are relative to `https
 | `GET /onchain/networks/solana/tokens/{address}/info`                                                       | Mint and freeze authority, honeypot flag, holders, creator holding, GT score |
 | `GET /onchain/networks/solana/tokens/{address}/pools?include=dex&include_gt_community_data=true`          | Pools, their age and trades, community reports                                |
 | `GET /onchain/simple/networks/solana/token_price/{addresses}?include_24hr_price_change=true&include_total_reserve_in_usd=true` | Price, 24h change and total liquidity, up to 30 tokens per call |
-| `GET /onchain/networks/solana/pools/{pool}?include_volume_breakdown=true`                                  | The main pool's locked liquidity                                              |
+| `GET /onchain/networks/solana/pools/{pool}?include_volume_breakdown=true`                                  | The main pool's locked liquidity (token checks only)                          |
 | `GET /onchain/networks/solana/tokens/{address}`                                                            | Name and symbol, only when `info` has none                                    |
 | `GET /onchain/networks/solana/pools/{address}?include=base_token`                                          | Turns a pool address (for example a DexScreener link) into its token          |
 
@@ -74,9 +74,15 @@ CoinGecko API's on-chain (GeckoTerminal) endpoints. Paths are relative to `https
     are fetched fresh on every check.
   - The cache is in the Worker's memory, plus Cloudflare's edge cache when the Worker runs on a custom domain.
 - **Rate limits:**
-  - 60 requests a minute per IP.
-  - A watchlist or wallet check costs one unit per token. A price lookup costs one unit per 30 tokens.
-  - If CoinGecko answers 429, the app gets a 429 with `Retry-After: 30`.
+  - Our own limit is 60 requests a minute per IP. A watchlist or wallet check costs one unit per token. A price
+    lookup costs one unit per 30 tokens.
+  - CoinGecko's limit: the live Worker's Demo key allows 30 calls a minute, shared by everyone who uses it.
+  - With nothing cached, a token check makes about 4 calls, or about 8 for a pool link, which is first tried as a
+    token. A watchlist or wallet check of 10 tokens makes 21: one price call, then 2 per token. These checks skip
+    the main pool's lock lookup, because the lock check is never a red flag. My wallet adds one price call per 30
+    tokens it prices. A token report kept from the last 15 minutes costs no calls.
+  - So one wallet check fits in a minute, but a few at the same moment can use up the key. CoinGecko then answers
+    429, the app gets a 429 with `Retry-After: 30`, and it says there are too many checks right now.
   - Every upstream call times out after 6 s.
 - **Attribution:** every screen that shows this data carries "On-chain data powered by GeckoTerminal", linked to
   [geckoterminal.com](https://www.geckoterminal.com).

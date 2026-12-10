@@ -204,6 +204,15 @@ function firstWave(env: Env, session: CgSession, mint: string, prefetched?: Pric
   ]);
 }
 
+export type ReportOptions = {
+  /**
+   * For /v1/snapshots, which keep only the red-flag count: skips the top-pool detail call. That call only feeds the
+   * lock check, which is never red, so the count is the same; the lock reads unknown, and the report is not marked
+   * partial, so it still caches. Saves one upstream call per token on a shared, rate-limited key.
+   */
+  snapshot?: boolean;
+};
+
 async function assemble(
   env: Env,
   session: CgSession,
@@ -211,6 +220,7 @@ async function assemble(
   now: Date,
   resolvedFrom: XrayReport['resolvedFrom'],
   [info, pools, price]: Wave,
+  { snapshot = false }: ReportOptions,
 ): Promise<XrayReport> {
   const get = (path: string) => cgGet(env, path, { session });
   const partial: string[] = [];
@@ -222,13 +232,14 @@ async function assemble(
   const priceMapped = price.status === 'fulfilled' ? mapPrice(price.value, mint) : { priceUsd: null, change24hPct: null, totalReserveUsd: null };
   const poolsMapped = pools.status === 'fulfilled' ? mapPools(pools.value, mint, priceMapped.totalReserveUsd) : null;
 
-  // Second wave: top-pool detail, and token details only when `info` did not supply a name.
+  // Second wave: top-pool detail (not for snapshots), and token details only when `info` did not supply a name.
   // Upstream-supplied ids only go into a path once they look like an address.
   const topPoolAddress = poolsMapped?.topPool && isSolanaAddress(poolsMapped.topPool.address) ? poolsMapped.topPool.address : null;
-  if (poolsMapped?.topPool && !topPoolAddress) partial.push('pool');
+  if (poolsMapped?.topPool && !topPoolAddress && !snapshot) partial.push('pool');
+  const detailAddress = snapshot ? null : topPoolAddress;
   const needsToken = !infoMapped.name || !infoMapped.symbol;
   const [detail, tokenRes] = await Promise.allSettled([
-    topPoolAddress ? get(`${NET}/pools/${topPoolAddress}?include_volume_breakdown=true`) : Promise.resolve(null),
+    detailAddress ? get(`${NET}/pools/${detailAddress}?include_volume_breakdown=true`) : Promise.resolve(null),
     needsToken ? get(`${NET}/tokens/${mint}`) : Promise.resolve(null),
   ]);
   let locked: number | null = null;
@@ -274,6 +285,7 @@ export async function buildReport(
   address: string,
   now: Date,
   prefetched?: PriceAttrs,
+  options: ReportOptions = {},
 ): Promise<XrayReport | null> {
   const session = newSession(env);
   const wave = await firstWave(env, session, address, prefetched);
@@ -282,7 +294,7 @@ export async function buildReport(
   const noListing = info.status === 'rejected' && isNotFound(info.reason) && pools.status === 'rejected' && isNotFound(pools.reason);
   const priced = price.status === 'fulfilled' && mapPrice(price.value, address).priceUsd !== null;
   if (info.status === 'fulfilled' || pools.status === 'fulfilled' || (priced && !noListing)) {
-    return assemble(env, session, address, now, 'token', wave);
+    return assemble(env, session, address, now, 'token', wave, options);
   }
 
   // Nothing answered for this address as a token: it may be a pool.
@@ -290,7 +302,7 @@ export async function buildReport(
   try {
     const pool = await cgGet(env, `${NET}/pools/${address}?include=base_token`, { session });
     const mint = mapPoolBaseMint(pool);
-    if (mint) return assemble(env, session, mint, now, 'pool', await firstWave(env, session, mint));
+    if (mint) return assemble(env, session, mint, now, 'pool', await firstWave(env, session, mint), options);
     poolFailure = new UpstreamError(502, 'pool has no base token');
   } catch (e) {
     poolFailure = e;

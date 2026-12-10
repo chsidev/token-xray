@@ -1,9 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { evaluate, type XrayReport } from '@xray/shared';
+import { evaluate, type Snapshot, type XrayReport } from '@xray/shared';
 import { buildReport, buildSnapshots, num } from '../src/aggregate';
 import { fetchPrices, UpstreamError, type Env } from '../src/cg';
+import { handle, type Deps } from '../src/http';
 
 const BONK = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
@@ -700,6 +701,53 @@ describe('buildSnapshots', () => {
   it('throws UpstreamError when the batch price call fails', async () => {
     stubFetch({ price: () => json({}, 500) });
     await expect(buildSnapshots({}, [BONK], NOW)).rejects.toBeInstanceOf(UpstreamError);
+  });
+
+  it('I2: a 10-token snapshot request costs 21 upstream calls, not 31, and every report still caches', async () => {
+    const tokens = Array.from({ length: 10 }, (_, i) => `${BONK.slice(0, -1)}${'123456789A'[i]}`);
+    const calls = stubFetch({ info: () => json(fx('bonk-info')), pools: () => json(fx('bonk-pools')) });
+    const store = new Map<string, number>();
+    const pending: Promise<unknown>[] = [];
+    const deps: Deps = {
+      buildReport,
+      buildSnapshots,
+      fetchPrices,
+      cache: { get: async () => null, put: async (k, _v, ttl) => void store.set(k, ttl) },
+      icon: new ArrayBuffer(0),
+      limiter: null,
+      now: () => NOW,
+      waitUntil: (p) => void pending.push(p),
+    };
+    const req = new Request('https://worker.example/v1/snapshots', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ addresses: tokens }),
+    });
+    const res = await handle(req, {}, deps);
+    await Promise.all(pending);
+    const body = (await res.json()) as { snapshots: Snapshot[] };
+    expect(body.snapshots).toHaveLength(10);
+    // 1 batch price call, then info and pools per token; the top-pool detail (lock check only) is skipped.
+    expect(calls).toHaveLength(21);
+    expect(calls.filter((c) => /\/pools\/[^/]+$/.test(c.url.pathname))).toHaveLength(0);
+    expect([...store.values()]).toEqual(Array(10).fill(900));
+  });
+
+  it('I2: the token check still makes the top-pool detail call, for the lock check', async () => {
+    const calls = stubFetch();
+    const r = await buildReport({}, BONK, NOW);
+    expect(calls.filter((c) => /\/pools\/[^/]+$/.test(c.url.pathname))).toHaveLength(1);
+    expect(r!.liquidity.topPool!.lockedLiquidityPct).toBe(0);
+  });
+
+  it('I2: snapshot mode leaves the lock unknown without marking the report partial, so the red flags match', async () => {
+    stubFetch();
+    const full = (await buildReport({}, BONK, NOW))!;
+    const lean = (await buildReport({}, BONK, NOW, undefined, { snapshot: true }))!;
+    expect(lean.partial).toEqual([]);
+    expect(lean.liquidity.topPool!.lockedLiquidityPct).toBeNull();
+    expect(lean.liquidity.topPool!.address).toBe(full.liquidity.topPool!.address);
+    expect(evaluate(lean, NOW).reds).toBe(evaluate(full, NOW).reds);
   });
 
   it('runs at most 3 reports at a time', async () => {

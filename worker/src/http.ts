@@ -164,12 +164,13 @@ async function xray(env: Env, deps: Deps, address: string): Promise<Response> {
 }
 
 async function snapshots(env: Env, deps: Deps, addresses: string[]): Promise<Response> {
-  // Per-token reports live 900 s; prices stay fresh because buildSnapshots fetches them every time.
+  // Per-token reports live 900 s; prices stay fresh because buildSnapshots fetches them every time. Snapshot mode
+  // skips the top-pool detail call (lock check only, never red), and only snapshots read these entries.
   const getReport: typeof deps.buildReport = async (e, address, now, prefetched) => {
     const key = `report900/${address}`;
     const hit = await cacheRead(deps, key);
     if (hit) return hit.report;
-    const report = await deps.buildReport(e, address, now, prefetched);
+    const report = await deps.buildReport(e, address, now, prefetched, { snapshot: true });
     if (!report) cacheWrite(deps, key, { report }, NEGATIVE_TTL_S);
     else if (report.partial.length === 0) cacheWrite(deps, key, { report }, REPORT_TTL_S);
     return report;
