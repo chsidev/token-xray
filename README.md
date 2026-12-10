@@ -226,11 +226,12 @@ The app never asks for the microphone.
 - Errors never include upstream details.
 - The Worker logs one line per request: the route, the status and the time. It never logs an address or an IP.
 
-**Scans** (at the security gate, commit `1bb503f`):
+**Scans:**
 
-- Semgrep 1.189.0 found 0 findings across `worker/src`, `app/src`, `app/plugins` and `shared/src`. It ran the
-  `p/javascript`, `p/typescript`, `p/react`, `p/nodejs`, `p/secrets` and `p/owasp-top-ten` rulesets.
-- `npm audit --omit=dev`:
+- Semgrep 1.189.0 found 0 findings in the 151 source files of `worker/src`, `app/src`, `app/plugins` and
+  `shared/src`, as of commit `7b18a20`. It ran the `p/javascript`, `p/typescript`, `p/react`, `p/nodejs`,
+  `p/secrets` and `p/owasp-top-ten` rulesets.
+- `npm audit --omit=dev` at the security gate (commit `1bb503f`; no dependency has changed since):
   - at the root (shared and worker): 0 vulnerabilities;
   - in `app/`: 4 moderate, all one `minimatch` advisory under `@expo/fingerprint`, a build-time tool that is not in
     the app. There are no high or critical findings.
