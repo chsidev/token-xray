@@ -80,24 +80,51 @@ const releaseSigningConfig = (contents: string) => block(block(contents, 'signin
 describe('release signing with the upload key', () => {
   it('adds a release signing config read from the four TOKENXRAY_UPLOAD_* Gradle properties', () => {
     const release = releaseSigningConfig(signed())
-    expect(release).toMatch(/storeFile file\(\w+\.storeFile\)/)
-    expect(release).toMatch(/storePassword \w+\.storePassword/)
-    expect(release).toMatch(/keyAlias \w+\.keyAlias/)
-    expect(release).toMatch(/keyPassword \w+\.keyPassword/)
+    expect(release).toContain('storeFile file(uploadKey.TOKENXRAY_UPLOAD_STORE_FILE)')
+    expect(release).toContain('storePassword uploadKey.TOKENXRAY_UPLOAD_STORE_PASSWORD')
+    expect(release).toContain('keyAlias uploadKey.TOKENXRAY_UPLOAD_KEY_ALIAS')
+    expect(release).toContain('keyPassword uploadKey.TOKENXRAY_UPLOAD_KEY_PASSWORD')
     for (const property of PROPERTIES) {
-      expect(signed()).toContain(`findProperty('${property}')`)
+      expect(signed()).toContain(`${property}: findProperty('${property}')`)
     }
   })
 
-  it('signs release builds with it only when all four properties are set, else with the template debug key', () => {
+  it('signs release builds with it when all four properties are set, and with the debug key only when none is', () => {
     const out = signed()
     // The config exists only when every property is present: a missing store file would fail every build.
     const guard = /if \((\w+)\) \{\s*release \{/.exec(block(out, 'signingConfigs'))
     expect(guard).not.toBeNull()
     const flag = guard?.[1] ?? ''
-    expect(out).toMatch(new RegExp(`def ${flag} = \\w+\\.values\\(\\)\\.every \\{ it \\}`))
+    const missing = new RegExp(`def ${flag} = (\\w+)\\.isEmpty\\(\\)`).exec(out)?.[1] ?? ''
+    expect(out).toContain(`def ${missing} = uploadKey.findAll { name, value -> !value }.keySet()`)
     expect(releaseBuildType(out)).toContain(`signingConfig ${flag} ? signingConfigs.release : signingConfigs.debug`)
     expect(releaseBuildType(out)).not.toMatch(/signingConfig signingConfigs\.debug\n/)
+  })
+
+  it('stops the build when only some properties are set, rather than sign a release with the public debug key', () => {
+    const out = signed()
+    // A partial or misspelled set must never fall back to the template's debug.keystore, which anyone has.
+    const missing = /def (\w+) = uploadKey\.findAll \{ name, value -> !value \}\.keySet\(\)/.exec(out)?.[1] ?? ''
+    expect(missing).not.toBe('')
+    const stop = new RegExp(
+      `if \\(${missing} && ${missing}\\.size\\(\\) < uploadKey\\.size\\(\\)\\) \\{\\s*throw new GradleException\\(`,
+    )
+    expect(out).toMatch(stop)
+    // It happens while Gradle reads the build script, before any task can sign anything.
+    expect(out.indexOf('throw new GradleException')).toBeLessThan(out.indexOf('android {'))
+  })
+
+  it('names only the missing properties in that error, never a value', () => {
+    const throwLine = signed()
+      .split('\n')
+      .find((line) => line.includes('throw new GradleException'))
+    expect(throwLine).toBeDefined()
+    // The only thing interpolated is the set of missing property names (the map's keys), joined.
+    const interpolated = [...(throwLine ?? '').matchAll(/\$\{([^}]*)\}/g)].map((m) => m[1])
+    expect(interpolated).toHaveLength(1)
+    expect(interpolated[0]).toMatch(/^\w+\.join\(', '\)$/)
+    expect(throwLine).not.toMatch(/uploadKey\.|findProperty|\bvalue\b/)
+    expect(throwLine).toContain('TOKENXRAY_UPLOAD_*')
   })
 
   it('reads the properties before the android block, so both the config and the build type see them', () => {
@@ -117,7 +144,7 @@ describe('release signing with the upload key', () => {
       .split('\n')
       .filter((line) => !TEMPLATE.split('\n').includes(line) && !line.trim().startsWith('//'))
       .join('\n')
-    expect(addedCode).toContain('uploadKey.storePassword')
+    expect(addedCode).toContain('uploadKey.TOKENXRAY_UPLOAD_STORE_PASSWORD')
     expect(addedCode).not.toMatch(/print|logger|\.log\(|System\.out|System\.err/)
   })
 

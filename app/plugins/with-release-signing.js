@@ -1,23 +1,29 @@
 const { withAppBuildGradle } = require('expo/config-plugins')
 
-// Signs release builds with the owner's upload key when the build machine has it, and with the template's debug
-// key otherwise, so anyone can still build a release APK without it.
+// Signs release builds with the owner's upload key when the build machine has it. With none of its properties set,
+// release builds use the template's debug key, so anyone can still build a release APK without it.
 //
 // The key's location, alias and passwords are four Gradle project properties the owner keeps in their own
 // ~/.gradle/gradle.properties (or passes with -P). They never live in the repo. The release signing config exists
-// only when all four are set: a config with a missing store file would fail every release build. Nothing added
-// here prints or logs a value.
+// only when all four are set: a config with a missing store file would fail every release build. When only some
+// are set (one forgotten or misspelled), the build stops and names the missing ones. Falling back would sign a
+// "release" with the template's debug.keystore, a key anyone has, and its fingerprint could end up in the Worker's
+// Digital Asset Links. The error carries property names only, and nothing added here prints or logs a value.
 const MARKER = '// with-release-signing'
 const READ_PROPERTIES = [
-  `${MARKER}: the owner's upload key, from Gradle properties outside the repo. Release builds use it only when all`,
-  '// four are set, and the debug key otherwise. Never print these values.',
+  `${MARKER}: the owner's upload key, from Gradle properties outside the repo. Release builds use it when all four`,
+  '// are set and the debug key when none is; anything between stops the build. Never print these values.',
   'def uploadKey = [',
-  "    storeFile: findProperty('TOKENXRAY_UPLOAD_STORE_FILE'),",
-  "    storePassword: findProperty('TOKENXRAY_UPLOAD_STORE_PASSWORD'),",
-  "    keyAlias: findProperty('TOKENXRAY_UPLOAD_KEY_ALIAS'),",
-  "    keyPassword: findProperty('TOKENXRAY_UPLOAD_KEY_PASSWORD'),",
+  "    TOKENXRAY_UPLOAD_STORE_FILE: findProperty('TOKENXRAY_UPLOAD_STORE_FILE'),",
+  "    TOKENXRAY_UPLOAD_STORE_PASSWORD: findProperty('TOKENXRAY_UPLOAD_STORE_PASSWORD'),",
+  "    TOKENXRAY_UPLOAD_KEY_ALIAS: findProperty('TOKENXRAY_UPLOAD_KEY_ALIAS'),",
+  "    TOKENXRAY_UPLOAD_KEY_PASSWORD: findProperty('TOKENXRAY_UPLOAD_KEY_PASSWORD'),",
   ']',
-  'def hasUploadKey = uploadKey.values().every { it }',
+  'def missingUploadKey = uploadKey.findAll { name, value -> !value }.keySet()',
+  'if (missingUploadKey && missingUploadKey.size() < uploadKey.size()) {',
+  '    throw new GradleException("Release signing needs all four TOKENXRAY_UPLOAD_* properties, or none to use the debug key. Missing: ${missingUploadKey.join(\', \')}")',
+  '}',
+  'def hasUploadKey = missingUploadKey.isEmpty()',
 ].join('\n')
 
 /** The release signing config, indented to sit inside the template's signing configs block. */
@@ -25,10 +31,10 @@ function releaseConfig(indent) {
   return [
     'if (hasUploadKey) {',
     '    release {',
-    '        storeFile file(uploadKey.storeFile)',
-    '        storePassword uploadKey.storePassword',
-    '        keyAlias uploadKey.keyAlias',
-    '        keyPassword uploadKey.keyPassword',
+    '        storeFile file(uploadKey.TOKENXRAY_UPLOAD_STORE_FILE)',
+    '        storePassword uploadKey.TOKENXRAY_UPLOAD_STORE_PASSWORD',
+    '        keyAlias uploadKey.TOKENXRAY_UPLOAD_KEY_ALIAS',
+    '        keyPassword uploadKey.TOKENXRAY_UPLOAD_KEY_PASSWORD',
     '    }',
     '}',
   ]
