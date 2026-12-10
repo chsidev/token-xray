@@ -13,7 +13,7 @@ fallthrough = true
 # by colons, as `gradlew signingReport` prints them; several are comma-separated. Public, not a secret. Empty, the
 # route answers 404.
 [vars]
-ANDROID_CERT_SHA256 = ""
+ANDROID_CERT_SHA256 = "ED:9F:D8:84:0D:69:BE:7C:FE:B2:9F:E7:12:8E:38:79:C8:C4:C5:85:C0:29:42:B8:C9:AD:1B:35:86:79:8A:34"
 
 # 60 requests per 60 s per client IP (the key is set in code from cf-connecting-ip).
 [[ratelimits]]
