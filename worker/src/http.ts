@@ -2,6 +2,7 @@ import { API_LIMITS, isSolanaAddress } from '@xray/shared';
 import type { ApiError, ApiErrorCode, HealthResponse, PricesResponse, SnapshotsResponse, XrayReport } from '@xray/shared';
 import type { buildReport, buildSnapshots } from './aggregate';
 import { UpstreamError, type Env, type fetchPrices } from './cg';
+import { assetLinks } from './identity';
 
 /** Minimal string cache so tests can use a Map and production can use `caches.default`. */
 export interface CacheLike {
@@ -14,6 +15,8 @@ export interface Deps {
   buildSnapshots: typeof buildSnapshots;
   fetchPrices: typeof fetchPrices;
   cache: CacheLike;
+  /** The app icon PNG served at /icon.png, which wallets show beside the app's name. */
+  icon: ArrayBuffer;
   /** Null when there is no rate-limit binding (local dev): everything is allowed. */
   limiter: { limit(opts: { key: string }): Promise<{ success: boolean }> } | null;
   now(): Date;
@@ -28,12 +31,17 @@ const REPORT_TTL_S = 900;
 const NEGATIVE_TTL_S = 60;
 /** The price endpoint takes this many addresses per upstream call, so it is also the rate-limit unit. */
 const PRICES_PER_UNIT = 30;
+/** Both identity files change only with a deploy, so clients may keep them a while. */
+const ASSET_LINKS_CACHE = 'public, max-age=3600';
+const ICON_CACHE = 'public, max-age=86400';
 
 type Route =
   | { kind: 'health' }
   | { kind: 'xray'; segment: string }
   | { kind: 'snapshots' }
   | { kind: 'prices' }
+  | { kind: 'assetlinks' }
+  | { kind: 'icon' }
   | { kind: 'none' };
 
 const TEMPLATES: Record<Route['kind'], string> = {
@@ -41,6 +49,8 @@ const TEMPLATES: Record<Route['kind'], string> = {
   xray: '/v1/xray/:address',
   snapshots: '/v1/snapshots',
   prices: '/v1/prices',
+  assetlinks: '/.well-known/assetlinks.json',
+  icon: '/icon.png',
   none: '(unmatched)',
 };
 
@@ -53,6 +63,8 @@ const TEMPLATES: Record<Route['kind'], string> = {
 function match(method: string, pathname: string): Route {
   if (method === 'GET') {
     if (pathname === '/health') return { kind: 'health' };
+    if (pathname === '/.well-known/assetlinks.json') return { kind: 'assetlinks' };
+    if (pathname === '/icon.png') return { kind: 'icon' };
     const m = /^\/v1\/xray\/([^/]+)$/.exec(pathname);
     if (m) return { kind: 'xray', segment: m[1]! };
   } else if (method === 'POST') {
@@ -207,6 +219,16 @@ async function dispatch(req: Request, env: Env, deps: Deps, route: Route, charge
       await charge(Math.ceil(addresses.length / PRICES_PER_UNIT) - 1);
       return json<PricesResponse>({ prices: await deps.fetchPrices(env, addresses) });
     }
+    case 'assetlinks': {
+      // Served as exactly application/json, the type Digital Asset Links asks for.
+      const statement = assetLinks(env.ANDROID_CERT_SHA256);
+      if (!statement) return fail('not_found', 404);
+      return json(statement, 200, { 'content-type': 'application/json', 'cache-control': ASSET_LINKS_CACHE });
+    }
+    case 'icon':
+      return new Response(deps.icon, {
+        headers: { 'content-type': 'image/png', 'x-content-type-options': 'nosniff', 'cache-control': ICON_CACHE },
+      });
     case 'none':
       return fail('not_found', 404);
   }

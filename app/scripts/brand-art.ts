@@ -38,17 +38,19 @@ export type BrandAsset = Readonly<{
   glow: boolean
 }>
 
+// Full-bleed square icon (legacy launchers, stores): the mark on the ground colour.
+const LAUNCHER_ICON: BrandAsset = {
+  background: colors.ground,
+  file: 'icon.png',
+  glow: true,
+  lensShare: 0.56,
+  paint: colors.accent,
+  size: 1024,
+  strokeWidth: BRAND_MARK.strokeWidth,
+}
+
 export const BRAND_ASSETS: readonly BrandAsset[] = [
-  // Full-bleed square icon (legacy launchers, stores): the mark on the ground colour.
-  {
-    background: colors.ground,
-    file: 'icon.png',
-    glow: true,
-    lensShare: 0.56,
-    paint: colors.accent,
-    size: 1024,
-    strokeWidth: BRAND_MARK.strokeWidth,
-  },
+  LAUNCHER_ICON,
   // Adaptive icon front layer; app.json sets the layer behind it to the ground colour.
   {
     background: null,
@@ -90,6 +92,13 @@ export const BRAND_ASSETS: readonly BrandAsset[] = [
     strokeWidth: BRAND_MARK.strokeWidth,
   },
 ]
+
+/**
+ * The icon a wallet shows beside the app's name when it asks the person to approve (the Mobile Wallet Adapter
+ * identity icon). The launcher icon at 256 px, written into the Worker, which serves it at /icon.png. Like every
+ * `file`, the path is relative to assets/images.
+ */
+export const IDENTITY_ICON: BrandAsset = { ...LAUNCHER_ICON, file: '../../../worker/src/icon.png', size: 256 }
 
 export type MarkPlacement = {
   /** Canvas px per unit of the mark's 30-unit box. */

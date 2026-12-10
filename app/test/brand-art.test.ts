@@ -5,6 +5,7 @@ import {
   ADAPTIVE_SAFE_SHARE,
   assetSvg,
   BRAND_ASSETS,
+  IDENTITY_ICON,
   markPlacement,
   NOTIFICATION_LIVE_SHARE,
   SPLASH_IMAGE_WIDTH_DP,
@@ -74,6 +75,23 @@ describe('BRAND_ASSETS', () => {
       backgroundColor: colors.ground,
     })
     expect(notifications).toMatchObject({ icon: './assets/images/notification-icon.png' })
+  })
+})
+
+describe('IDENTITY_ICON', () => {
+  it('is the launcher icon, smaller, for wallets to show beside the app name', () => {
+    const { file: _file, size, ...look } = IDENTITY_ICON
+    const { file: _launcherFile, size: _launcherSize, ...launcher } = asset('icon.png')
+    expect(look).toEqual(launcher)
+    expect(size).toBe(256)
+  })
+
+  it('is written where the Worker bundles it to serve at /icon.png, at that size', () => {
+    const target = new URL(IDENTITY_ICON.file, new URL('../assets/images/', import.meta.url))
+    expect(target.href).toBe(new URL('../../worker/src/icon.png', import.meta.url).href)
+    const png = readFileSync(target)
+    expect(png.subarray(12, 16).toString('latin1')).toBe('IHDR')
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([256, 256])
   })
 })
 

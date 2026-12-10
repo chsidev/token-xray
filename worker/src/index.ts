@@ -2,6 +2,8 @@ import { buildReport, buildSnapshots } from './aggregate';
 import { fetchPrices, type Env } from './cg';
 import { MemoryCache, tieredCache } from './cache';
 import { handle, type CacheLike } from './http';
+// Bundled as bytes by the Data rule in wrangler.toml; `npm run assets:brand` (app/) renders it from the brand mark.
+import icon from './icon.png';
 
 /** `caches.default` is keyed by URL; these synthetic URLs are never fetched. */
 const CACHE_ORIGIN = 'https://cache.token-xray.internal/';
@@ -25,6 +27,7 @@ export default {
       buildSnapshots,
       fetchPrices,
       cache,
+      icon,
       limiter: env.RL ?? null,
       now: () => new Date(),
       waitUntil: (p) => ctx.waitUntil(p),

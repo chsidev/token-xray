@@ -1,7 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { Snapshot, XrayReport } from '@xray/shared';
 import { UpstreamError, type Env } from '../src/cg';
 import { handle, type CacheLike, type Deps } from '../src/http';
+
+/** The identity icon exactly as wrangler bundles it (a Data module is the file's bytes as an ArrayBuffer). */
+const ICON_FILE = readFileSync(join(import.meta.dirname, '..', 'src', 'icon.png'));
+const ICON = ICON_FILE.buffer.slice(ICON_FILE.byteOffset, ICON_FILE.byteOffset + ICON_FILE.byteLength) as ArrayBuffer;
 
 const USDC = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
 const BONK = 'DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263';
@@ -28,6 +34,7 @@ function setup(over: Partial<Deps> = {}, env: Env = {}) {
     buildSnapshots: vi.fn(async (_e: Env, addrs: string[]) => addrs.map(snap)),
     fetchPrices: vi.fn(async (_e: Env, addrs: string[]) => Object.fromEntries(addrs.map((a) => [a, 1.5]))),
     cache: mapCache(),
+    icon: ICON,
     limiter: { limit: vi.fn(async () => ({ success: true })) },
     now: () => NOW,
     waitUntil: (p: Promise<unknown>) => void pending.push(p),
@@ -377,6 +384,151 @@ describe('weighted rate limiting', () => {
   });
 });
 
+// Made-up fingerprints in the form keytool and `gradlew signingReport` print: 32 bytes, upper-case hex, colons.
+const CERT_A = Array(32).fill('AB').join(':');
+const CERT_B = Array.from({ length: 32 }, (_, i) => i.toString(16).toUpperCase().padStart(2, '0')).join(':');
+const ASSET_LINKS = '/.well-known/assetlinks.json';
+const APP_JSON = JSON.parse(readFileSync(join(import.meta.dirname, '..', '..', 'app', 'app.json'), 'utf8')) as {
+  expo: { android: { package: string } };
+};
+
+function expectNoCoinGecko(deps: Deps) {
+  expect(deps.buildReport).not.toHaveBeenCalled();
+  expect(deps.buildSnapshots).not.toHaveBeenCalled();
+  expect(deps.fetchPrices).not.toHaveBeenCalled();
+}
+
+describe('GET /.well-known/assetlinks.json', () => {
+  it("states that the app signed with the configured certs may act for this site, as Digital Asset Links expects", async () => {
+    const { call } = setup({}, { ANDROID_CERT_SHA256: `${CERT_A},${CERT_B}` });
+    const res = await call(ASSET_LINKS);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('application/json');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=3600');
+    expect([...res.headers.keys()].filter((k) => k.startsWith('access-control-'))).toEqual([]);
+    expect(await res.json()).toEqual([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: { namespace: 'android_app', package_name: 'com.chsidev.tokenxray', sha256_cert_fingerprints: [CERT_A, CERT_B] },
+      },
+    ]);
+  });
+
+  it('names the package app.json builds', async () => {
+    const { call } = setup({}, { ANDROID_CERT_SHA256: CERT_A });
+    const [statement] = (await (await call(ASSET_LINKS)).json()) as [{ target: { package_name: string } }];
+    expect(statement.target.package_name).toBe(APP_JSON.expo.android.package);
+  });
+
+  it('accepts spaces, a trailing comma and lower case, and lists each cert once, upper-cased', async () => {
+    const { call } = setup({}, { ANDROID_CERT_SHA256: ` ${CERT_A.toLowerCase()} , ${CERT_B},${CERT_A},` });
+    const [statement] = (await (await call(ASSET_LINKS)).json()) as [{ target: { sha256_cert_fingerprints: string[] } }];
+    expect(statement.target.sha256_cert_fingerprints).toEqual([CERT_A, CERT_B]);
+  });
+
+  it.each([[undefined], [''], ['  '], [' , ']])('answers 404 when no cert is configured (%j), never an empty list', async (value) => {
+    const { call } = setup({}, value === undefined ? {} : { ANDROID_CERT_SHA256: value });
+    const res = await call(ASSET_LINKS);
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'not_found' });
+    expectHeaders(res);
+  });
+
+  it.each([
+    ['too short', 'AB:CD'],
+    ['not hex', CERT_A.replace('AB', 'GZ')],
+    ['no colons', CERT_A.replaceAll(':', '')],
+    ['33 bytes', `${CERT_A}:00`],
+    ['one bad among good', `${CERT_A},nope`],
+  ])('refuses to publish a malformed cert (%s): 500 without details, not a statement wallets would reject', async (_why, value) => {
+    const { call } = setup({}, { ANDROID_CERT_SHA256: value });
+    const res = await call(ASSET_LINKS);
+    expect(res.status).toBe(500);
+    const text = await res.text();
+    expect(JSON.parse(text)).toEqual({ error: 'internal' });
+    expect(text).not.toContain('AB');
+  });
+
+  it('answers only an exact GET', async () => {
+    const { call } = setup({}, { ANDROID_CERT_SHA256: CERT_A });
+    const cases: [string, RequestInit | undefined][] = [
+      [ASSET_LINKS, { method: 'POST', body: '{}' }],
+      [ASSET_LINKS, { method: 'HEAD' }],
+      [ASSET_LINKS, { method: 'OPTIONS', headers: { origin: 'https://evil.example' } }],
+      [`${ASSET_LINKS}/`, undefined],
+      ['/.well-known/', undefined],
+      ['/assetlinks.json', undefined],
+    ];
+    for (const [path, init] of cases) {
+      expect((await call(path, init)).status, `${init?.method ?? 'GET'} ${path}`).toBe(404);
+    }
+  });
+
+  it('spends one rate-limit unit, like every route but /health, and never calls CoinGecko', async () => {
+    const { call, deps } = setup({}, { ANDROID_CERT_SHA256: CERT_A });
+    expect((await call(ASSET_LINKS)).status).toBe(200);
+    expect(deps.limiter!.limit).toHaveBeenCalledTimes(1);
+    expectNoCoinGecko(deps);
+  });
+
+  it('answers 429 when the caller is over the limit', async () => {
+    const { call } = setup({ limiter: { limit: vi.fn(async () => ({ success: false })) } }, { ANDROID_CERT_SHA256: CERT_A });
+    const res = await call(ASSET_LINKS);
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBe('60');
+  });
+});
+
+/** Width and height from a PNG's IHDR chunk, after checking the PNG signature. */
+function pngSize(bytes: Uint8Array): { width: number; height: number } {
+  expect([...bytes.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  expect(new TextDecoder().decode(bytes.subarray(12, 16))).toBe('IHDR');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  return { width: view.getUint32(16), height: view.getUint32(20) };
+}
+
+describe('GET /icon.png', () => {
+  it('serves the bundled app icon as a PNG, cacheable', async () => {
+    const { call } = setup();
+    const res = await call('/icon.png');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('content-type')).toBe('image/png');
+    expect(res.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(res.headers.get('cache-control')).toBe('public, max-age=86400');
+    expect([...res.headers.keys()].filter((k) => k.startsWith('access-control-'))).toEqual([]);
+    expect(new Uint8Array(await res.arrayBuffer())).toEqual(new Uint8Array(ICON_FILE));
+  });
+
+  it('is a small square icon: at most 512 px and 64 KB', () => {
+    const { width, height } = pngSize(ICON_FILE);
+    expect(width).toBe(height);
+    expect(width).toBeLessThanOrEqual(512);
+    expect(width).toBeGreaterThanOrEqual(128);
+    expect(ICON_FILE.byteLength).toBeLessThanOrEqual(64 * 1024);
+  });
+
+  it('answers only an exact GET', async () => {
+    const { call } = setup();
+    for (const [path, init] of [
+      ['/icon.png', { method: 'POST', body: '{}' }],
+      ['/icon.png', { method: 'HEAD' }],
+      ['/icon.png/', undefined],
+      ['/icon.PNG', undefined],
+      ['/favicon.ico', undefined],
+    ] as const) {
+      expect((await call(path, init)).status, `${init?.method ?? 'GET'} ${path}`).toBe(404);
+    }
+  });
+
+  it('spends one rate-limit unit, like every route but /health, and never calls CoinGecko', async () => {
+    const { call, deps } = setup();
+    expect((await call('/icon.png')).status).toBe(200);
+    expect(deps.limiter!.limit).toHaveBeenCalledTimes(1);
+    expectNoCoinGecko(deps);
+  });
+});
+
 describe('routing and CORS', () => {
   it('answers 404 for unknown paths, wrong methods and OPTIONS, with no CORS headers', async () => {
     const { call } = setup();
@@ -454,5 +606,16 @@ describe('logging', () => {
     expect(line).toMatch(/^GET \/v1\/xray\/:address 200 \d+ms$/);
     expect(line).not.toContain(USDC);
     expect(line).not.toContain('203.0.113.7');
+  });
+
+  it('logs the identity routes by their own templates', async () => {
+    const log = vi.fn();
+    const { call } = setup({ log }, { ANDROID_CERT_SHA256: CERT_A });
+    await call(ASSET_LINKS);
+    await call('/icon.png');
+    expect(log.mock.calls.map(([line]) => String(line).replace(/ \d+ms$/, ''))).toEqual([
+      'GET /.well-known/assetlinks.json 200',
+      'GET /icon.png 200',
+    ]);
   });
 });

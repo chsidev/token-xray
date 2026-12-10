@@ -3,6 +3,18 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 workers_dev = true
 
+# src/icon.png (the identity icon served at /icon.png) is imported as an ArrayBuffer of its bytes.
+[[rules]]
+type = "Data"
+globs = ["**/*.png"]
+fallthrough = true
+
+# The app's release signing-cert SHA-256 fingerprints, for /.well-known/assetlinks.json: upper-case hex pairs joined
+# by colons, as `gradlew signingReport` prints them; several are comma-separated. Public, not a secret. Empty, the
+# route answers 404.
+[vars]
+ANDROID_CERT_SHA256 = ""
+
 # 60 requests per 60 s per client IP (the key is set in code from cf-connecting-ip).
 [[ratelimits]]
 name = "RL"

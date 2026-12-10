@@ -5,6 +5,8 @@ export interface Env {
   CG_BASE_URL?: string;
   /** Header that carries the key. Defaults to the Pro header; a free Demo key uses 'x-cg-demo-api-key'. */
   CG_KEY_HEADER?: string;
+  /** The app's signing-cert SHA-256 fingerprints, comma-separated, for /.well-known/assetlinks.json. Not a secret. */
+  ANDROID_CERT_SHA256?: string;
   RL?: RateLimit;
 }
 
