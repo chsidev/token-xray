@@ -7,6 +7,7 @@ import {
   CHECK_ANY_BODY,
   emptyCopy,
   formatAmount,
+  holdingPhrase,
   holdingsErrorCopy,
   INVALID_WALLET_ADDRESS,
   loadingCopy,
@@ -285,5 +286,20 @@ describe('valueLabel', () => {
     expect(valueLabel({ asked: true, value: 1234.4 })).toBe('$1,234')
     expect(valueLabel({ asked: true, value: null })).toBe('No price')
     expect(valueLabel({ asked: false, value: null })).toBe('Not priced')
+  })
+})
+
+describe('holdingPhrase (what a row says about its value, aloud)', () => {
+  it('says what a priced holding is worth', () => {
+    expect(holdingPhrase({ asked: true, uiAmount: 1_500_000, value: 1234.4 })).toBe('Worth $1,234, 1.5M held')
+  })
+
+  it('I3: never says "Worth" or "$0" for a token without a price, however much of it is held', () => {
+    const dust = holdingPhrase({ asked: true, uiAmount: 100.04e12, value: null })
+    expect(dust).toBe('No price, 100.04T held')
+    expect(holdingPhrase({ asked: false, uiAmount: 3, value: null })).toBe('Not priced, 3 held')
+    for (const phrase of [dust, holdingPhrase({ asked: false, uiAmount: 3, value: null })]) {
+      expect(phrase).not.toMatch(/worth|\$0/i)
+    }
   })
 })

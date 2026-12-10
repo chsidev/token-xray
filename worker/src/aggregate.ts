@@ -1,7 +1,7 @@
 import { MAJOR_POOL_MIN_RESERVE_USD, evaluate, isSolanaAddress } from '@xray/shared';
 import type { Snapshot, TxWindow, XrayReport } from '@xray/shared';
 import { cgGet, cgPriceAttrs, newSession, toUpstream, UpstreamError, type CgSession, type Env, type PriceAttrs } from './cg';
-import { num } from './num';
+import { computedReserve, num } from './num';
 
 export { num } from './num';
 
@@ -158,13 +158,6 @@ export function mapPools(raw: unknown, mint: string, reserveCap: number | null =
 
 export function mapPoolDetail(raw: unknown): number | null {
   return num(obj(obj(obj(raw).data).attributes).locked_liquidity_percentage);
-}
-
-/** CoinGecko reports about 0 for tokens whose total is not computed yet; below $1 it counts as unknown. */
-const MIN_COMPUTED_RESERVE_USD = 1;
-function computedReserve(x: unknown): number | null {
-  const n = num(x);
-  return n !== null && n >= MIN_COMPUTED_RESERVE_USD ? n : null;
 }
 
 export function mapPrice(attrs: PriceAttrs, address: string) {

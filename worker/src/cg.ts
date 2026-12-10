@@ -1,4 +1,5 @@
-import { num } from './num';
+import { MAJOR_POOL_MIN_RESERVE_USD } from '@xray/shared';
+import { computedReserve, num } from './num';
 
 export interface Env {
   CG_API_KEY?: string;
@@ -118,6 +119,11 @@ export async function cgPriceAttrs(env: Env, addresses: string[], session = newS
   return merged;
 }
 
+/**
+ * Price per address for My wallet, which values and ranks holdings by amount × price. A token with less than
+ * MAJOR_POOL_MIN_RESERVE_USD in its pools gets no price: airdropped dust quotes a price nobody could sell at, and
+ * must not rank as valuable or take an automatic check. A total not computed yet (R61) leaves the price as it is.
+ */
 export async function fetchPrices(env: Env, addresses: string[]): Promise<Record<string, number | null>> {
   let attrs: PriceAttrs;
   try {
@@ -125,5 +131,9 @@ export async function fetchPrices(env: Env, addresses: string[]): Promise<Record
   } catch (e) {
     throw toUpstream(e);
   }
-  return Object.fromEntries(addresses.map((a) => [a, num(attrs.token_prices?.[a])]));
+  const priceOf = (a: string): number | null => {
+    const reserve = computedReserve(attrs.total_reserve_in_usd?.[a]);
+    return reserve !== null && reserve < MAJOR_POOL_MIN_RESERVE_USD ? null : num(attrs.token_prices?.[a]);
+  };
+  return Object.fromEntries(addresses.map((a) => [a, priceOf(a)]));
 }

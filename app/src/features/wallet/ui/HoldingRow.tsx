@@ -3,7 +3,7 @@ import { Pressable, Text as RNText, View } from 'react-native'
 
 import type { HoldingRow } from '@/features/wallet/rank'
 import { ellipsify } from '@/features/wallet/util/ellipsify'
-import { formatAmount, valueLabel } from '@/features/wallet/wallet-copy'
+import { formatAmount, holdingPhrase, valueLabel } from '@/features/wallet/wallet-copy'
 import { TokenAvatar } from '@/features/xray/TokenAvatar'
 import { Icon } from '@/theme/components/Icon'
 import { StatusChip } from '@/theme/components/StatusChip'
@@ -37,7 +37,7 @@ export function TopHoldingRow({ divider, onPress, row }: HoldingRowProps) {
   return (
     <Pressable
       accessibilityHint="Opens this token's X-ray."
-      accessibilityLabel={spoken(symbol, verdict, `Worth ${value}, ${amount} held`)}
+      accessibilityLabel={spoken(symbol, verdict, holdingPhrase(row))}
       accessibilityRole="button"
       className={cx(
         'min-h-18 flex-row items-center gap-3 px-4 py-3.5 active:bg-surface-2',
@@ -103,7 +103,7 @@ export function OtherHoldingRow({ divider, onPress, row }: HoldingRowProps) {
   return (
     <Pressable
       accessibilityHint="Checks this token."
-      accessibilityLabel={`Token ${short}. ${value}, ${amount} held. Not checked yet.`}
+      accessibilityLabel={`Token ${short}. ${holdingPhrase(row)}. Not checked yet.`}
       accessibilityRole="button"
       className={cx(
         'min-h-15 flex-row items-center gap-3 py-2.5 pr-3 pl-4 active:bg-surface-2',

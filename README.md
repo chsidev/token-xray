@@ -36,8 +36,9 @@ alert on the phone when liquidity or price has fallen by 30% or more since the l
 appears. Tapping the alert opens that token's check.
 
 **My wallet.** Sign in with your wallet app, and Token X-ray reads the tokens the wallet holds. It checks the 10
-most valuable and lists them riskiest first. Tap any other token to check it. You can also check any wallet address
-without signing in. That address isn't saved.
+most valuable and lists them riskiest first. A token with less than $1,000 in its trading pools gets no price, so
+airdropped dust can't take one of those checks. Tap any other token to check it. You can also check any wallet
+address without signing in. That address isn't saved.
 
 ## Try it (APK)
 

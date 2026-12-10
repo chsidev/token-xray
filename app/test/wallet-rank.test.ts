@@ -224,6 +224,26 @@ describe('buildWalletView: rows', () => {
     expect(view.counts).toEqual({ checked: 2, failed: 1, flagged: 1, top: 3 })
   })
 
+  it('I3: dust the Worker gave no price (under $1,000 in its pools) is never checked and ranks after every priced token', () => {
+    // 100 trillion airdropped tokens: once priced at amount × quote, it outranked real holdings.
+    const dust = holding(0, 100e12)
+    const real = Array.from({ length: 11 }, (_, i) => holding(i + 1, 1))
+    const holdings = [dust, ...real]
+    const prices: Record<string, number | null> = Object.fromEntries(real.map((h, i) => [h.mint, i + 1]))
+    prices[dust.mint] = null
+    const top = pickTop(holdings, prices)
+    expect(top).not.toContain(dust.mint)
+    expect(top).toHaveLength(CHECK_LIMIT)
+    const view = buildWalletView(
+      holdings,
+      xray({ checkedMints: top, pricedMints: holdings.map((h) => h.mint), prices, snapshots: [] }),
+    )
+    expect(view.rest.map((r) => [r.mint, r.value, r.asked])).toEqual([
+      [mint(1), 1, true],
+      [mint(0), null, true],
+    ])
+  })
+
   it('lists everything outside the top 10 below it, by value, unpriced last', () => {
     const holdings = Array.from({ length: 13 }, (_, i) => holding(i, 1))
     // 0..10 priced (value i + 1), 11 and 12 unpriced.

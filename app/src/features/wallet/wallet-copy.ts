@@ -227,6 +227,15 @@ export function valueLabel(row: Pick<HoldingRow, 'asked' | 'value'>): string {
   return row.asked ? 'No price' : 'Not priced'
 }
 
+/**
+ * A row's value and amount, as a screen reader says them: "Worth $1,234, 1.5M held", or "No price, 100T held".
+ * A token without a price (the Worker gives none to dust with under $1,000 in its pools) is never "worth" anything.
+ */
+export function holdingPhrase(row: Pick<HoldingRow, 'asked' | 'uiAmount' | 'value'>): string {
+  const value = valueLabel(row)
+  return `${row.value === null ? value : `Worth ${value}`}, ${formatAmount(row.uiAmount)} held`
+}
+
 function trimZeros(text: string): string {
   return text.includes('.') ? text.replace(/\.?0+$/, '') : text
 }

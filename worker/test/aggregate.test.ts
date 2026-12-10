@@ -630,6 +630,42 @@ describe('fetchPrices', () => {
     expect(out['missing']).toBeNull();
   });
 
+  it('I3: gives no price to a token with under $1,000 in its pools, so dust is never valued or ranked by price', async () => {
+    const reserves: Record<string, string> = {
+      dust: '1.59', // ZEUS on 2026-12-10: "$17,902" held, $1.59 in its pools
+      under: '999.99',
+      edge: '1000',
+      liquid: '1308660.87',
+      fresh: '0.0000004', // not computed yet (R61): counts as unknown, so the price stands
+    };
+    stubFetch({
+      price: () =>
+        json({
+          data: {
+            attributes: {
+              token_prices: Object.fromEntries([...Object.keys(reserves), 'noreserve'].map((a) => [a, '2.5'])),
+              total_reserve_in_usd: reserves,
+            },
+          },
+        }),
+    });
+    expect(await fetchPrices({}, [...Object.keys(reserves), 'noreserve'])).toEqual({
+      dust: null,
+      under: null,
+      edge: 2.5,
+      liquid: 2.5,
+      fresh: 2.5,
+      noreserve: 2.5,
+    });
+  });
+
+  it('I3: the BONK and USDC fixtures keep their prices', async () => {
+    stubFetch();
+    const out = await fetchPrices({}, [BONK, USDC]);
+    expect(out[BONK]).toBeCloseTo(0.00000188, 8);
+    expect(out[USDC]).toBeCloseTo(0.99926, 4);
+  });
+
   it('returns an empty record without calling upstream for no addresses', async () => {
     const calls = stubFetch();
     expect(await fetchPrices({}, [])).toEqual({});
