@@ -4,7 +4,7 @@ A native Android app that checks a Solana token for red flags and explains what 
 
 ## What it does
 
-Token X-ray looks at a Solana token before you trade it. It runs 11 checks on CoinGecko's on-chain data:
+Token X-ray looks at a Solana token before you trade it. It runs up to 11 checks on CoinGecko's on-chain data:
 
 - Can the creator print more?
 - Can the creator freeze your tokens?
@@ -113,7 +113,8 @@ CoinGecko API's on-chain (GeckoTerminal) endpoints. Paths are relative to `https
 
 ## Run it yourself
 
-You need Node 20 or later, JDK 17, and the Android SDK (`ANDROID_HOME`). This is a monorepo:
+You need Node 22.18 or later, 24.3 or later, or 26 or later (not 23 or 25; `.nvmrc` names 26, which this was
+tested on), JDK 17, and the Android SDK (`ANDROID_HOME`). This is a monorepo:
 
 - `app/`: the Expo / React Native app;
 - `worker/`: the Cloudflare Worker;
@@ -241,8 +242,8 @@ The app never asks for the microphone.
 
 **Scans:**
 
-- Semgrep 1.189.0 found 0 findings in the 151 source files of `worker/src`, `app/src`, `app/plugins` and
-  `shared/src`, as of commit `7b18a20`. It ran the `p/javascript`, `p/typescript`, `p/react`, `p/nodejs`,
+- Semgrep 1.189.0 found 0 findings in the 152 source files of `worker/src`, `app/src`, `app/plugins` and
+  `shared/src`, as of commit `f092670`. It ran the `p/javascript`, `p/typescript`, `p/react`, `p/nodejs`,
   `p/secrets` and `p/owasp-top-ten` rulesets.
 - `npm audit --omit=dev` at the security gate (commit `1bb503f`; no dependency has changed since):
   - at the root (shared and worker): 0 vulnerabilities;
