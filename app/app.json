@@ -63,6 +63,7 @@
       "expo-font",
       "./plugins/with-short-cmake-object-paths",
       "./plugins/with-release-keep-rules",
+      "./plugins/with-release-signing",
       "./plugins/with-no-share-replay",
       "./plugins/with-no-push",
       "expo-image",
