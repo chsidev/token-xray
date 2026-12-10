@@ -244,9 +244,9 @@ The app never asks for the microphone.
 **Scans:**
 
 - Semgrep 1.189.0 found 0 findings in the 152 source files of `worker/src`, `app/src`, `app/plugins` and
-  `shared/src`, as of commit `423f38b`. It ran the `p/javascript`, `p/typescript`, `p/react`, `p/nodejs`,
+  `shared/src`, as of commit `fe71080`. It ran the `p/javascript`, `p/typescript`, `p/react`, `p/nodejs`,
   `p/secrets` and `p/owasp-top-ten` rulesets.
-- `npm audit --omit=dev` at the security gate (commit `1bb503f`; no dependency has changed since):
+- `npm audit --omit=dev` at the security gate (commit `a1415c0`; no dependency has changed since):
   - at the root (shared and worker): 0 vulnerabilities;
   - in `app/`: 4 moderate, all one `minimatch` advisory under `@expo/fingerprint`, a build-time tool that is not in
     the app. There are no high or critical findings.
@@ -268,6 +268,6 @@ The app never asks for the microphone.
 
 ## Built during the hackathon
 
-All of this work is in this repo's history, which starts on 2026-12-09 with commit `75e98f4` ("docs: add Token
+All of this work is in this repo's history, which starts on 2026-12-09 with commit `5a700a8` ("docs: add Token
 X-ray design and implementation plan"). That follows the hackathon's rule that work starts on or after 1 Dec 2026.
-The app was scaffolded from Solana Mobile's public `expo-kit-wallet` template, in commit `fae5531`.
+The app was scaffolded from Solana Mobile's public `expo-kit-wallet` template, in commit `933de8e`.
