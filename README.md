@@ -188,7 +188,7 @@ the Watchlist title, then "Simulate a liquidity drop" and "Check now").
 
 | A token check | A watchlist alert | My wallet | First launch |
 | --- | --- | --- | --- |
-| ![A token check: ZEUS has 3 red flags, and the first checks explain each one](docs/screenshots/result-red-flags.png) | ![The alert "ZEUS: liquidity fell 67%" over the Watchlist](docs/screenshots/watchlist-alert.png) | ![My wallet checking a public wallet: 3 of its 10 most valuable tokens have red flags](docs/screenshots/my-wallet.png) | ![Onboarding: a second opinion on any Solana token](docs/screenshots/onboarding.png) |
+| ![A token check: ZEUS has 3 red flags, and the first checks explain each one](docs/screenshots/result-red-flags.png) | ![The alert "ZEUS: liquidity fell 67%" over the Watchlist](docs/screenshots/watchlist-alert.png) | ![My wallet checking a public wallet: 1 of its 10 most valuable tokens has a red flag](docs/screenshots/my-wallet.png) | ![Onboarding: a second opinion on any Solana token](docs/screenshots/onboarding.png) |
 
 ## Security
 

@@ -16,11 +16,11 @@ the words over the shot; the times leave room to finish each line.
 ## What to show
 
 - **The token link (shot 2):** a pump.fun, DexScreener or GeckoTerminal link to a token with red flags, already
-  sent in the chat app. Check the token on the day: red flags change as a token ages. On 2026-12-11, ZEUS (the top
-  row of the shot 6 wallet) had 3 red flags.
+  sent in the chat app. Check the token on the day: red flags change as a token ages. On 2026-12-10, ZEUS
+  (`78sbodGKFxCesckpZ5vtNqJTYWcJvMnTFtpsKVynJG9E`) had 3 red flags.
 - **The public wallet (shot 6):** the Jupiter Perpetuals transfer authority,
   `AVzP2GeRmqGphJsMxWoqjpUifPpCret7LqWhD8NWQK49`. It is a program address that holds many tokens, not a person's
-  wallet. On 2026-12-11, 3 of its 10 most valuable tokens had red flags.
+  wallet. On 2026-12-10, 1 of its 10 most valuable tokens had a red flag: $BTC25, at the top of the list.
 
 ## Before recording
 
