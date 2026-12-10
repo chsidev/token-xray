@@ -470,6 +470,22 @@ describe('R50-R53: pools that matter', () => {
     expect((await run('15001'))!.liquidity.topPool).toBeNull();
     expect((await run('80000'))!.liquidity.topPool).toBeNull();
   });
+  it('R105: a pool reading 1.3x the price total never beats a pool within it', async () => {
+    stubFetch({
+      price: () => json({ data: { attributes: { total_reserve_in_usd: { [BONK]: '10000' } } } }),
+      pools: () => json({ data: [pool('spoof', BONK, '13000'), pool(POOL, BONK, '9000')] }),
+      pool: () => json({ data: { attributes: { locked_liquidity_percentage: '0' } } }),
+    });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.topPool!.address).toBe(POOL);
+  });
+  it('R105: when only a drifted pool exists, it is the main pool', async () => {
+    stubFetch({
+      price: () => json({ data: { attributes: { total_reserve_in_usd: { [BONK]: '10000' } } } }),
+      pools: () => json({ data: [pool(POOL, BONK, '13000')] }),
+      pool: () => json({ data: { attributes: { locked_liquidity_percentage: '80' } } }),
+    });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.topPool).toMatchObject({ address: POOL, lockedLiquidityPct: 80 });
+  });
   it('R57: with no price total, base pools are preferred over a bigger quote pool', async () => {
     stubFetch({
       price: () => json({ data: { attributes: { token_prices: { [BONK]: '1' } } } }),

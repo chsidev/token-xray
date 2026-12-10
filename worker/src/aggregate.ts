@@ -80,14 +80,16 @@ function sumWindows(pools: BaseWindow[]): TxWindow | null {
 const TOP_POOL_DRIFT = 1.5;
 
 /**
- * The main pool: the biggest pool of this token (as base) that is no larger than CoinGecko's own total, give or
- * take TOP_POOL_DRIFT. Pools far above that total are inflated or faked. With no total known, any base pool, then
+ * The main pool: the biggest pool of this token (as base) that is no larger than CoinGecko's own total. Pools above
+ * that total are inflated or faked, so one over it never beats one within it (R105). Only when no base pool fits
+ * does the cap widen to TOP_POOL_DRIFT, base pools first, then any pool. With no total known, any base pool, then
  * any pool.
  */
 function pickTop(pools: { pool: Json; reserve: number | null; isBase: boolean }[], total: number | null) {
   const best = (xs: typeof pools) => xs.reduce<(typeof pools)[number] | null>((b, p) => (!b || (p.reserve ?? -Infinity) > (b.reserve ?? -Infinity) ? p : b), null);
-  const fits = (p: (typeof pools)[number]) => (total === null ? true : p.reserve !== null && p.reserve <= total * TOP_POOL_DRIFT);
-  return best(pools.filter((p) => p.isBase && fits(p))) ?? best(pools.filter(fits));
+  const under = (cap: number | null) => (p: (typeof pools)[number]) => cap === null || (p.reserve !== null && p.reserve <= cap);
+  const drifted = under(total === null ? null : total * TOP_POOL_DRIFT);
+  return best(pools.filter((p) => p.isBase && under(total)(p))) ?? best(pools.filter((p) => p.isBase && drifted(p))) ?? best(pools.filter(drifted));
 }
 
 export function mapPools(raw: unknown, mint: string, reserveCap: number | null = null): {
