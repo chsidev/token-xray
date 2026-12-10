@@ -63,11 +63,12 @@ async function check({ fetchSnapshots, notify, now, store }: WatchCheckDeps): Pr
   const events: AlertEvent[] = []
   for (const entry of watched) {
     const next = byAddress.get(entry.address)
-    // A token the Worker could not report on keeps its previous baseline (R17).
+    // A token the Worker could not report on keeps its previous baseline and its row (R17, R102).
     if (next === undefined) {
       continue
     }
-    const event = diffSnapshots(entry.last, next)
+    // A token watched from a partial report has no baseline yet: this first full check sets it, without an alert.
+    const event = entry.last === null ? null : diffSnapshots(entry.last, next)
     if (event !== null) {
       events.push(event)
     }

@@ -197,7 +197,7 @@ describe('record() (the result of a check)', () => {
     const store = createWatchStore(storage)
     store.add(entry(USDC))
     store.record([snapshot(USDC, { priceUsd: 0.5 })])
-    expect(createWatchStore(storage).list()[0]!.last.priceUsd).toBe(0.5)
+    expect(createWatchStore(storage).list()[0]!.last!.priceUsd).toBe(0.5)
   })
 })
 
@@ -355,7 +355,30 @@ describe('watchEntryFor (R67: the baseline comes from the report on screen)', ()
       symbol: r.token.symbol,
       totalReserveUsd: r.liquidity.totalReserveUsd,
     }
-    expect(diffSnapshots(seeded.last, fromWorker)).toBeNull()
+    expect(diffSnapshots(seeded.last!, fromWorker)).toBeNull()
+  })
+
+  it('R102: seeds no baseline from a report whose info or pools call failed; the first full check sets it', () => {
+    const NOTHING_SEEDED = [['info'], ['pools'], ['info', 'pools'], ['pools', 'price']]
+    for (const partial of NOTHING_SEEDED) {
+      const r = { ...report(), partial }
+      const seeded = watchEntryFor(r, evaluate(r, NOW), NOW)
+      expect(seeded).toMatchObject({ address: BONK, last: null, name: 'Bonk', symbol: 'BONK' })
+    }
+  })
+
+  it('still seeds from a report missing only the pool detail or the name, which hide no red flag', () => {
+    for (const partial of [['pool'], ['token'], ['pool', 'token']]) {
+      const r = { ...report(), partial }
+      expect(watchEntryFor(r, evaluate(r, NOW), NOW).last).toMatchObject({ address: BONK, reds: evaluate(r, NOW).reds })
+    }
+  })
+
+  it('stores an entry still waiting for its first full check, and reads it back after a restart', () => {
+    const r = { ...report(), partial: ['info'] }
+    const storage = memoryStorage()
+    expect(createWatchStore(storage).add(watchEntryFor(r, evaluate(r, NOW), NOW))).toBe('added')
+    expect(createWatchStore(storage).list()).toEqual([expect.objectContaining({ address: BONK, last: null })])
   })
 
   it('stores a token with no price or liquidity data as nulls, and that entry is accepted', () => {

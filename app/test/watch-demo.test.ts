@@ -56,9 +56,15 @@ describe('simulateLiquidityDrop', () => {
   it('makes the next check with unchanged liquidity a real liquidity alert', () => {
     const store = storeWith([entry(USDC, 200_000)])
     simulateLiquidityDrop(store)
-    const event = diffSnapshots(store.list()[0]!.last, last(USDC, 200_000))
+    const event = diffSnapshots(store.list()[0]!.last!, last(USDC, 200_000))
     expect(event?.kind).toBe('liquidity_drop')
     expect(event?.title).toBe('TKN: liquidity fell 67%')
+  })
+
+  it('skips a token still waiting for its first full check: it has no last check to change', () => {
+    const store = storeWith([{ ...entry(USDC, 100), last: null }, entry(BONK, 200)])
+    expect(simulateLiquidityDrop(store)).toBe(1)
+    expect(store.list().map((e) => e.last?.totalReserveUsd ?? null)).toEqual([600, null])
   })
 
   it('does nothing on an empty list', () => {

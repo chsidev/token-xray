@@ -119,7 +119,7 @@ describe('runWatchCheck', () => {
     expect(await runWatchCheck(deps)).toHaveLength(1)
     // Same answer again: liquidity has not moved since the last check.
     expect(await runWatchCheck(deps)).toEqual([])
-    expect(store.list()[0]!.last.totalReserveUsd).toBe(100_000)
+    expect(store.list()[0]!.last!.totalReserveUsd).toBe(100_000)
   })
 
   it('a token missing from the answer keeps its previous snapshot and sends nothing (R17)', async () => {
@@ -132,6 +132,32 @@ describe('runWatchCheck', () => {
     expect(events.map((e) => e.address)).toEqual([USDC])
     expect(sent.map((e) => e.address)).toEqual([USDC])
     expect(store.list().find((e) => e.address === BONK)).toEqual(before)
+  })
+
+  it('R102: a skipped snapshot never drops the row, never counts as a removal, and keeps the baseline', async () => {
+    const { deps, sent, store } = setup([entry(USDC, 'USDC'), entry(BONK, 'BONK', { reds: 2 })], [])
+    const before = store.list()
+    expect(await checkWatchlist(deps)).toEqual({ checked: 0, events: [], kind: 'checked', watched: 2 })
+    expect(store.list()).toEqual(before)
+    expect(store.has(USDC) && store.has(BONK)).toBe(true)
+    expect(sent).toEqual([])
+  })
+
+  it('R102: the first full check sets the baseline of a token watched from a partial report, with no alert', async () => {
+    const waiting: WatchEntry = { ...entry(BONK, 'BONK'), last: null }
+    const first = snapshot(BONK, 'BONK', { reds: 4, totalReserveUsd: 10 })
+    const { deps, sent, store } = setup([waiting, entry(USDC, 'USDC')], [first, snapshot(USDC, 'USDC')])
+    expect(await checkWatchlist(deps)).toEqual({ checked: 2, events: [], kind: 'checked', watched: 2 })
+    expect(sent).toEqual([])
+    expect(store.list()[0]!.last).toEqual({ ...first, at: CHECKED.toISOString() })
+  })
+
+  it('R102: a token still waiting for its baseline stays waiting while its snapshot keeps being skipped', async () => {
+    const waiting: WatchEntry = { ...entry(BONK, 'BONK'), last: null }
+    const { deps, sent, store } = setup([waiting], [])
+    await checkWatchlist(deps)
+    expect(store.list()).toEqual([waiting])
+    expect(sent).toEqual([])
   })
 
   it('treats a malformed or unasked-for snapshot in the answer as missing', async () => {
@@ -168,7 +194,7 @@ describe('runWatchCheck', () => {
     const events = await runWatchCheck({ ...deps, notify })
     expect(events).toHaveLength(2)
     expect(notify).toHaveBeenCalledTimes(2)
-    expect(store.list().map((e) => e.last.totalReserveUsd)).toEqual([1, 1])
+    expect(store.list().map((e) => e.last!.totalReserveUsd)).toEqual([1, 1])
   })
 
   it('does not bring back a token removed while the check was running', async () => {

@@ -19,14 +19,18 @@ export type WatchRowProps = {
   onRemove: () => void
 }
 
-/** One watched token, as its last check found it. A tap opens its X-ray; the cross stops watching it. */
+/**
+ * One watched token, as its last full check found it (or waiting for the first one). A tap opens its X-ray; the
+ * cross stops watching it.
+ */
 export function WatchRow({ divider, entry, now, onOpen, onRemove }: WatchRowProps) {
+  const { last } = entry
   const label = tokenLabel(entry)
   const name = entry.name.trim() || 'Unnamed token'
-  const flags = entry.last.reds > 0 ? plural(entry.last.reds, 'red flag') : null
-  const reserve = entry.last.totalReserveUsd
+  const flags = last !== null && last.reds > 0 ? plural(last.reds, 'red flag') : null
+  const reserve = last?.totalReserveUsd ?? null
   const liquidity = reserve === null ? 'Liquidity unknown' : `Liquidity ${formatUsd(reserve)}`
-  const checked = `Checked ${checkedAgo(entry.last.at, now)}`
+  const checked = last === null ? 'Not checked yet' : `Checked ${checkedAgo(last.at, now)}`
   const spoken = [`${label}, ${name}`, flags, liquidity, checked].filter(Boolean).join('. ')
 
   return (

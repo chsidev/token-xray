@@ -12,14 +12,17 @@ import { watch, type WatchStore } from '@/features/watch/store'
 const SIMULATED_FACTOR = 3
 
 /**
- * Makes each token's last check look like it had 3x the liquidity it really had (unknown figures are left alone),
- * so the next check sends a real liquidity alert. Returns how many tokens were changed.
+ * Makes each token's last check look like it had 3x the liquidity it really had (unknown figures, and tokens with
+ * no full check yet, are left alone), so the next check sends a real liquidity alert. Returns how many tokens were
+ * changed.
  */
 export function simulateLiquidityDrop(store: Pick<WatchStore, 'list' | 'record'> = watch): number {
   const inflated = store
     .list()
     .flatMap(({ last }) =>
-      last.totalReserveUsd === null ? [] : [{ ...last, totalReserveUsd: last.totalReserveUsd * SIMULATED_FACTOR }],
+      last === null || last.totalReserveUsd === null
+        ? []
+        : [{ ...last, totalReserveUsd: last.totalReserveUsd * SIMULATED_FACTOR }],
     )
   store.record(inflated)
   return inflated.length

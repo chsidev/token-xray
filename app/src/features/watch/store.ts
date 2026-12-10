@@ -11,7 +11,11 @@ export type WatchEntry = {
   name: string
   /** When Watch was tapped (ISO 8601). */
   addedAt: string
-  last: Snapshot
+  /**
+   * How it looked at the last full check, or null until the first one: a report missing its token info or pools
+   * can't count every red flag, so Watch seeds no baseline from it (R102).
+   */
+  last: Snapshot | null
 }
 
 /** One snapshots request covers the whole list (the Worker takes up to 10 addresses). */
@@ -98,9 +102,13 @@ export function parseWatchEntry(raw: unknown): WatchEntry | null {
   if (!('addedAt' in raw) || !isTime(raw.addedAt)) {
     return null
   }
-  const last = 'last' in raw ? parseSnapshot(raw.last) : null
-  // The baseline has to be about the same token, or the next check compares two different coins.
-  if (last === null || last.address !== raw.address) {
+  if (!('last' in raw)) {
+    return null
+  }
+  // Null is a token waiting for its first full check. Anything else has to be a snapshot of this same token, or the
+  // next check compares two different coins.
+  const last = raw.last === null ? null : parseSnapshot(raw.last)
+  if (raw.last !== null && (last === null || last.address !== raw.address)) {
     return null
   }
   return { addedAt: raw.addedAt, address: raw.address, last, name: raw.name, symbol: raw.symbol }
@@ -209,23 +217,31 @@ export function useIsWatched(address: string): boolean {
   return useSyncExternalStore(watch.subscribe, isWatched)
 }
 
+/** Report sections whose failure leaves red-flag checks unknown; the Worker leaves such a token out of snapshots. */
+const RED_FLAG_SECTIONS: readonly string[] = ['info', 'pools']
+
 /**
  * The entry for the report on screen (R67). Its baseline is built from that report, with no extra request: the
  * Worker's snapshots use the same evaluate() and reserve total, so the first check does not alert on its own.
+ * A report missing its token info or pools would undercount red flags, so it seeds no baseline: the first full
+ * check sets one, without an alert (R102).
  */
 export function watchEntryFor(report: XrayReport, verdict: Pick<Verdict, 'reds'>, now: Date): WatchEntry {
   const at = now.toISOString()
+  const complete = !report.partial.some((section) => RED_FLAG_SECTIONS.includes(section))
   return {
     addedAt: at,
     address: report.address,
-    last: {
-      address: report.address,
-      at,
-      priceUsd: report.token.priceUsd,
-      reds: verdict.reds,
-      symbol: report.token.symbol,
-      totalReserveUsd: report.liquidity.totalReserveUsd,
-    },
+    last: complete
+      ? {
+          address: report.address,
+          at,
+          priceUsd: report.token.priceUsd,
+          reds: verdict.reds,
+          symbol: report.token.symbol,
+          totalReserveUsd: report.liquidity.totalReserveUsd,
+        }
+      : null,
     name: report.token.name,
     symbol: report.token.symbol,
   }
