@@ -113,8 +113,9 @@ CoinGecko API's on-chain (GeckoTerminal) endpoints. Paths are relative to `https
 
 ## Run it yourself
 
-You need Node 22.18 or later, 24.3 or later, or 26 or later (not 23 or 25; `.nvmrc` names 26, which this was
-tested on), JDK 17, and the Android SDK (`ANDROID_HOME`). This is a monorepo:
+You need Node, JDK 17, and the Android SDK (`ANDROID_HOME`). Use the Node version in `.nvmrc` (26.14.0, the one
+this was tested on); the tools run on 22.18 or later, 24.3 or later, or 26 or later, not 23 or 25. This is a
+monorepo:
 
 - `app/`: the Expo / React Native app;
 - `worker/`: the Cloudflare Worker;
