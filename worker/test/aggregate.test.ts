@@ -478,6 +478,22 @@ describe('R50-R53: pools that matter', () => {
     });
     expect((await buildReport({}, BONK, NOW))!.liquidity.topPool!.address).toBe(POOL);
   });
+  it('R107: a spoofed base pool at 1.3x the total never beats a quote-side pool within it', async () => {
+    stubFetch({
+      price: () => json({ data: { attributes: { total_reserve_in_usd: { [BONK]: '10000' } } } }),
+      pools: () => json({ data: [pool('spoof', BONK, '13000'), pool(POOL, USDC, '9000')] }),
+      pool: () => json({ data: { attributes: { locked_liquidity_percentage: '0' } } }),
+    });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.topPool!.address).toBe(POOL);
+  });
+  it('R107: with no base pool, a quote-side pool within the total beats a bigger drifted one', async () => {
+    stubFetch({
+      price: () => json({ data: { attributes: { total_reserve_in_usd: { [BONK]: '10000' } } } }),
+      pools: () => json({ data: [pool('drifted', USDC, '14000'), pool(POOL, USDC, '9000')] }),
+      pool: () => json({ data: { attributes: { locked_liquidity_percentage: '0' } } }),
+    });
+    expect((await buildReport({}, BONK, NOW))!.liquidity.topPool!.address).toBe(POOL);
+  });
   it('R105: when only a drifted pool exists, it is the main pool', async () => {
     stubFetch({
       price: () => json({ data: { attributes: { total_reserve_in_usd: { [BONK]: '10000' } } } }),
