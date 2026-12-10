@@ -688,13 +688,15 @@ describe('fetchPrices', () => {
     expect(out['missing']).toBeNull();
   });
 
-  it('I3: gives no price to a token with under $1,000 in its pools, so dust is never valued or ranked by price', async () => {
+  it('I3, R109: gives no price to a token with under $1,000 in its pools, sub-$1 totals included', async () => {
     const reserves: Record<string, string> = {
-      dust: '1.59', // ZEUS on 2026-12-10: "$17,902" held, $1.59 in its pools
+      zeus: '0.789', // ZEUS on 2026-12-10: CoinGecko totals its pools at $0.79, yet it held "$17,902"
+      notComputed: '0.0000001', // a total not computed yet (R61) still prices nothing anyone could sell
+      dust: '1.64', // WORMS on 2026-12-10
       under: '999.99',
       edge: '1000',
+      priced: '5000',
       liquid: '1308660.87',
-      fresh: '0.0000004', // not computed yet (R61): counts as unknown, so the price stands
     };
     stubFetch({
       price: () =>
@@ -708,12 +710,34 @@ describe('fetchPrices', () => {
         }),
     });
     expect(await fetchPrices({}, [...Object.keys(reserves), 'noreserve'])).toEqual({
+      zeus: null,
+      notComputed: null,
       dust: null,
       under: null,
       edge: 2.5,
+      priced: 2.5,
       liquid: 2.5,
-      fresh: 2.5,
       noreserve: 2.5,
+    });
+  });
+
+  it('R109: a missing or unparseable total keeps the price', async () => {
+    stubFetch({
+      price: () =>
+        json({
+          data: {
+            attributes: {
+              token_prices: { missing: '2.5', garbled: '2.5', empty: '2.5', nulled: '2.5' },
+              total_reserve_in_usd: { garbled: 'n/a', empty: '', nulled: null },
+            },
+          },
+        }),
+    });
+    expect(await fetchPrices({}, ['missing', 'garbled', 'empty', 'nulled'])).toEqual({
+      missing: 2.5,
+      garbled: 2.5,
+      empty: 2.5,
+      nulled: 2.5,
     });
   });
 

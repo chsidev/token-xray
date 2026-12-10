@@ -1,5 +1,5 @@
 import { MAJOR_POOL_MIN_RESERVE_USD } from '@xray/shared';
-import { computedReserve, num } from './num';
+import { num } from './num';
 
 export interface Env {
   CG_API_KEY?: string;
@@ -120,9 +120,11 @@ export async function cgPriceAttrs(env: Env, addresses: string[], session = newS
 }
 
 /**
- * Price per address for My wallet, which values and ranks holdings by amount × price. A token with less than
- * MAJOR_POOL_MIN_RESERVE_USD in its pools gets no price: airdropped dust quotes a price nobody could sell at, and
- * must not rank as valuable or take an automatic check. A total not computed yet (R61) leaves the price as it is.
+ * Price per address for My wallet, which values and ranks holdings by amount × price. A token whose pools CoinGecko
+ * totals at less than MAJOR_POOL_MIN_RESERVE_USD gets no price, and that includes totals under $1, which R61's
+ * computedReserve elsewhere treats as "not computed yet" (R109). Airdropped dust and a total not computed yet both
+ * mean nobody could sell at the quoted price, so the wallet must not value or rank a holding by it, nor give it an
+ * automatic check. Only a missing or unparseable total leaves the price as it is.
  */
 export async function fetchPrices(env: Env, addresses: string[]): Promise<Record<string, number | null>> {
   let attrs: PriceAttrs;
@@ -132,7 +134,7 @@ export async function fetchPrices(env: Env, addresses: string[]): Promise<Record
     throw toUpstream(e);
   }
   const priceOf = (a: string): number | null => {
-    const reserve = computedReserve(attrs.total_reserve_in_usd?.[a]);
+    const reserve = num(attrs.total_reserve_in_usd?.[a]);
     return reserve !== null && reserve < MAJOR_POOL_MIN_RESERVE_USD ? null : num(attrs.token_prices?.[a]);
   };
   return Object.fromEntries(addresses.map((a) => [a, priceOf(a)]));
