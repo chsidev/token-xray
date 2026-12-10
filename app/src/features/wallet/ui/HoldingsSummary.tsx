@@ -1,9 +1,9 @@
 import { View } from 'react-native'
 
-import type { Summary } from '@/features/wallet/wallet-copy'
+import { flaggedWords, type Perspective, type Summary } from '@/features/wallet/wallet-copy'
 import { Button } from '@/theme/components/Button'
 import { Card } from '@/theme/components/Card'
-import { CountUpNumeral } from '@/theme/components/CountUpNumeral'
+import { CountUpHeadline } from '@/theme/components/CountUpHeadline'
 import { Icon } from '@/theme/components/Icon'
 import { Text } from '@/theme/components/Text'
 import { cx } from '@/theme/cx'
@@ -17,12 +17,14 @@ const glyph = {
 
 export type HoldingsSummaryProps = {
   onRetry: () => void
+  /** Whose wallet: picks "of your tokens" or "of these tokens" for each number the count shows. */
+  perspective: Perspective
   retrying: boolean
   summary: Summary
 }
 
 /** The answer first, over the wallet's most valuable tokens: how many have red flags, in big type. */
-export function HoldingsSummary({ onRetry, retrying, summary }: HoldingsSummaryProps) {
+export function HoldingsSummary({ onRetry, perspective, retrying, summary }: HoldingsSummaryProps) {
   const look = summary.tone === 'red' ? null : glyph[summary.tone]
 
   return (
@@ -35,12 +37,12 @@ export function HoldingsSummary({ onRetry, retrying, summary }: HoldingsSummaryP
         className="gap-2"
       >
         {summary.count !== null && summary.words !== null ? (
-          <View className="flex-row items-end gap-3">
-            <CountUpNumeral tone="red" value={summary.count} />
-            <Text className="flex-1 pb-2" variant="heading">
-              {summary.words}
-            </Text>
-          </View>
+          <CountUpHeadline
+            tone="red"
+            value={summary.count}
+            variant="heading"
+            words={(shown) => flaggedWords(shown, perspective)}
+          />
         ) : (
           <View className="flex-row items-center gap-3">
             {look ? (

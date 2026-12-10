@@ -54,6 +54,15 @@ function checkedSentence({ checked, failed, top }: WalletView['counts'], own: bo
     : `We checked the ${top} most valuable tokens in this wallet.`
 }
 
+/**
+ * The words after the count of flagged tokens: "of your tokens has a red flag", "of these tokens have red flags".
+ * They take any number, so the hero agrees with its count on every frame while it climbs.
+ */
+export function flaggedWords(count: number, perspective: Perspective): string {
+  const whose = perspective === 'own' ? 'of your tokens' : 'of these tokens'
+  return count === 1 ? `${whose} has a red flag` : `${whose} have red flags`
+}
+
 const unknown = (headline: string, body: string, retry: boolean): Summary => ({
   body,
   count: null,
@@ -100,8 +109,7 @@ export function summaryFor(view: Pick<WalletView, 'counts' | 'error' | 'outcome'
 
   const scope = checkedSentence(counts, own)
   if (counts.flagged > 0) {
-    const whose = own ? 'of your tokens' : 'of these tokens'
-    const words = counts.flagged === 1 ? `${whose} has a red flag` : `${whose} have red flags`
+    const words = flaggedWords(counts.flagged, perspective)
     return {
       body: counts.failed > 0 ? scope : `${scope} Riskiest first.`,
       count: counts.flagged,

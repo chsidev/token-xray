@@ -109,6 +109,7 @@ export function HoldingsView({ owner, perspective }: HoldingsViewProps) {
     <View className="gap-5">
       <HoldingsSummary
         onRetry={() => void xray.refetch()}
+        perspective={perspective}
         retrying={xray.isFetching}
         summary={summaryFor(view, perspective)}
       />

@@ -2,9 +2,9 @@ import type { Check, Status, Verdict } from '@xray/shared'
 import { View } from 'react-native'
 
 import { bySeverity, describeTally } from '@/features/xray/severity'
-import { continuation, spokenVerdict } from '@/features/xray/verdict-copy'
+import { continuation, countedHeadline, spokenVerdict } from '@/features/xray/verdict-copy'
 import { Card } from '@/theme/components/Card'
-import { CountUpNumeral } from '@/theme/components/CountUpNumeral'
+import { CountUpHeadline } from '@/theme/components/CountUpHeadline'
 import { Icon, type IconName } from '@/theme/components/Icon'
 import { Text, type TextTone } from '@/theme/components/Text'
 import { cx } from '@/theme/cx'
@@ -27,31 +27,20 @@ const segment: Record<Status, string> = {
   yellow: 'bg-yellow',
 }
 
-/** "3 things to watch" splits into the count and its words, so the count can lead in big type. */
-function splitCount(headline: string): { count: number; words: string } | null {
-  const match = /^(\d+) (.+)$/.exec(headline)
-  return match ? { count: Number(match[1]), words: match[2] ?? '' } : null
-}
-
 /**
  * The answer first: the verdict in big type (the count climbs to its number as the report appears), what it adds
  * up to, and every check as one segment of a bar.
  */
 export function VerdictHero({ verdict }: { verdict: Verdict }) {
   const status = verdict.tone
-  const split = splitCount(verdict.headline)
+  const counted = countedHeadline(verdict)
   const subline = continuation(verdict.headline, verdict.subline)
 
   return (
     <Card padding="lg" tone={status}>
       <View accessibilityLabel={spokenVerdict(verdict)} accessibilityRole="header" accessible className="gap-2">
-        {split ? (
-          <View className="flex-row items-end gap-3">
-            <CountUpNumeral tone={numeralTone[status]} value={split.count} />
-            <Text className="flex-1 pb-1.5" variant="title">
-              {split.words}
-            </Text>
-          </View>
+        {counted ? (
+          <CountUpHeadline tone={numeralTone[status]} value={counted.count} variant="title" words={counted.words} />
         ) : (
           <View className="flex-row items-center gap-3">
             <View className={cx('size-11 items-center justify-center rounded-full border', glyph[status].container)}>
