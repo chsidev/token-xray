@@ -13,5 +13,8 @@ import { WORKER_HOST, WORKER_ORIGIN } from '@/lib/env'
  */
 export const APP_IDENTITY: AppIdentity = { icon: 'icon.png', name: 'Token X-ray', uri: WORKER_ORIGIN }
 
+/** The identity's origin, which Sign In With Solana's `uri` names too, so the request and the identity agree. */
+export const APP_ORIGIN = WORKER_ORIGIN
+
 /** Sign In With Solana's domain: the identity's host, so the site named in what the person signs is the one checked. */
 export const APP_DOMAIN = WORKER_HOST

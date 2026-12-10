@@ -3,9 +3,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { APP_DOMAIN, APP_IDENTITY } from '@/features/wallet/util/app-identity'
 import { createSignInPayload } from '@/features/wallet/util/create-sign-in-payload'
 
-// The payload's own `uri` is the app's deep link; expo-linking needs the native runtime to build it.
-vi.mock('expo-linking', () => ({ createURL: (path: string) => `tokenxray://${path}` }))
-
 const WORKER = 'https://token-xray.xray-worker.workers.dev'
 
 const session = { issuedAt: new Date('2026-12-10T08:00:00Z'), nonce: 'n0nce123', requestId: 'req-1' }
@@ -31,6 +28,18 @@ describe('the identity the app shows wallets', () => {
     expect(APP_DOMAIN).toBe('token-xray.xray-worker.workers.dev')
     expect(payload.domain).toBe(APP_DOMAIN)
     expect(payload.domain).toBe(new URL(APP_IDENTITY.uri ?? '').host)
+  })
+
+  it("names the identity's https origin as the sign-in uri too, not the app's own tokenxray:// scheme", () => {
+    const payload = createSignInPayload({ cluster: 'solana:mainnet', session, statement: 'Sign in to Token X-ray' })
+    expect(payload.uri).toBe(APP_IDENTITY.uri)
+    expect(new URL(payload.uri ?? '').host).toBe(payload.domain)
+  })
+
+  it('lists no resources: the request names only the origin a wallet can check', () => {
+    const payload = createSignInPayload({ cluster: 'solana:mainnet', session, statement: 'Sign in to Token X-ray' })
+    expect(payload).not.toHaveProperty('resources')
+    expect(JSON.stringify(payload)).not.toContain('tokenxray:')
   })
 
   it('is the Worker the app calls when EXPO_PUBLIC_API_URL is left empty, written in one place', async () => {
